@@ -2,6 +2,7 @@ import { db } from "../db/db";
 import { hoyISO, minutoDelDia } from "../lib/fecha";
 import type { Intencion } from "./intencion";
 import { interpretarLocal } from "./parserLocal";
+import type { AudioDictado } from "./registroDictados";
 
 /**
  * De una frase dictada a una intención.
@@ -21,12 +22,19 @@ export interface Interpretacion {
 }
 
 /** Guarda el dictado crudo. Es lo primero que pasa, siempre. */
-export async function guardarDictado(transcripcion: string): Promise<number> {
+export async function guardarDictado(
+  transcripcion: string,
+  audio?: AudioDictado,
+  entrada?: "voz" | "teclado",
+): Promise<number> {
   return db.dictados.add({
+    entrada,
     fecha: hoyISO(),
     minuto: minutoDelDia(),
     transcripcion,
-    duracionMs: 0,
+    duracionMs: audio?.duracionMs ?? 0,
+    audioArchivo: audio?.archivo,
+    msConVoz: audio?.msConVoz,
     estado: "procesado",
     creada: Date.now(),
   });
@@ -38,8 +46,12 @@ export async function guardarDictado(transcripcion: string): Promise<number> {
  * Lo del parser de reglas es la respuesta final: lo que no acierte se
  * corrige en la tarjeta, que para eso se enseña siempre antes de guardar.
  */
-export async function interpretarYa(transcripcion: string): Promise<Interpretacion> {
-  const dictadoId = await guardarDictado(transcripcion);
+export async function interpretarYa(
+  transcripcion: string,
+  audio?: AudioDictado,
+  entrada?: "voz" | "teclado",
+): Promise<Interpretacion> {
+  const dictadoId = await guardarDictado(transcripcion, audio, entrada);
   const local = interpretarLocal(transcripcion);
   await db.dictados.update(dictadoId, {
     intencion: local.intencion,

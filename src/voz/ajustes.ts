@@ -65,6 +65,22 @@ export const CLAVE_MODO_TECLADO = "modoTeclado";
 /** Prioriza el modelo descargado del teléfono sobre el reconocimiento mejorado por red. */
 export const CLAVE_VOZ_SIN_CONEXION = "vozSinConexion";
 /**
+ * Guardar el audio de cada dictado en Documentos/DonPio/Audios, para estudiar
+ * después dónde se equivoca el dictado. Encendido por defecto. Solo funciona
+ * desde Android 13 y con el botón de voz de Don Pio (no con el del teclado).
+ */
+export const CLAVE_GUARDAR_AUDIO = "guardarAudio";
+/** Cuántos días se conservan los audios antes de borrarse solos. */
+export const CLAVE_DIAS_AUDIO = "diasAudio";
+/**
+ * Dictados seguidos que salieron sin texto aunque el micrófono oyó voz
+ * mientras se grababa. A los dos se apaga la grabación sola: en ese teléfono
+ * el reconocedor no acepta el audio que le pasa la app.
+ */
+export const CLAVE_AUDIO_FALLOS = "audioFallos";
+/** "1" si la grabación se apagó sola por eso — para explicarlo en Ajustes. */
+export const CLAVE_AUDIO_AUTO_APAGADO = "audioAutoApagado";
+/**
  * El día en que ya se le preguntó con cuánto sale. Guardarlo evita que la
  * pantalla vuelva a saltar cada vez que entra a Hoy: preguntar una vez es
  * ayudar, insistir es estorbar.

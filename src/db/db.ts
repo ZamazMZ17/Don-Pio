@@ -176,6 +176,76 @@ export interface Deuda {
   creada: number;
 }
 
+/**
+ * Un colega repartidor — no un cliente. A veces le falta mercadería y le
+ * compra, a veces le sobra y le vende. No pasa por el emparejador de tiendas
+ * de §6 (nombre + hora + secuencia de ruta): son pocos, conocidos de memoria,
+ * y se dan de alta a mano, igual que las tiendas que se cargan antes de
+ * repartirles por primera vez.
+ */
+export interface Pollero {
+  id?: number;
+  nombre: string;
+  nombreNorm: string;
+  notas: string;
+  creada: number;
+  ultimaVez: number;
+}
+
+/**
+ * Una compra o venta de mercadería con otro repartidor. Vive aparte de
+ * `Entrega` a propósito: el dinero y el stock se mueven distinto. Una
+ * **compra** engorda el stock disponible del día exactamente como si hubiera
+ * salido con eso de más por la mañana; una **venta** lo adelgaza exactamente
+ * como si lo hubiera repartido — ver `resumenDe` en `db/jornada.ts`, que
+ * sigue siendo el único sitio donde corre la matemática del despiece
+ * (CLAUDE.md §7). Ninguna de las dos pasa por el directorio de clientes ni
+ * por Cobranza: es plata y mercadería entre dos repartidores, no una venta
+ * al público.
+ */
+export interface MovimientoPollero {
+  id?: number;
+  fecha: DiaISO;
+  polleroId: number;
+  tipo: "compra" | "venta";
+  pollos: number;
+  piernas: number;
+  pechos: number;
+  /** 0 si el trato fue por unidad, sin pesar. */
+  peso: Gramos;
+  /** 0 si no aplica (trato cerrado por el lote, no por kilo). */
+  precioKg: Centimos;
+  /** Lo acordado. */
+  total: Centimos;
+  /**
+   * Lo que ya se liquidó **al registrar** el movimiento — igual que
+   * `Entrega.totalCobrado` arranca en lo que se cobró de una. Si después se
+   * le paga el resto en otro momento, eso es un `PagoPollero` aparte, fechado
+   * el día en que de verdad se movió esa plata — para que el cuadre de caja
+   * de *ese* día lo cuente y no el día del movimiento original.
+   */
+  pagado: Centimos;
+  notas: string;
+  creada: number;
+}
+
+/**
+ * Un abono posterior a un `MovimientoPollero` que no se liquidó entero al
+ * registrarlo. Fechado aparte del movimiento por la misma razón que `Pago`
+ * vive aparte de `Entrega` (§8): el cuadre de caja de un día necesita saber
+ * qué plata se movió **ese día**, no el día en que nació la cuenta.
+ */
+export interface PagoPollero {
+  id?: number;
+  polleroId: number;
+  movimientoId: number;
+  fecha: DiaISO;
+  /** Heredado del movimiento, para no tener que ir a buscarlo cada vez. */
+  tipo: "compra" | "venta";
+  monto: Centimos;
+  creada: number;
+}
+
 export type EstadoDictado = "pendiente" | "procesado" | "descartado" | "error";
 
 /**
@@ -200,6 +270,24 @@ export interface Dictado {
   entregaId?: number;
   error?: string;
   creada: number;
+  /**
+   * El audio de este dictado en Documentos/DonPio/Audios (solo el nombre del
+   * archivo). Lo graba `GrabadorDictado.java`; vive en el teléfono, fuera de
+   * IndexedDB, para poder estudiarlo después junto con lo que se entendió.
+   */
+  audioArchivo?: string;
+  /** Cuánto del audio tenía voz por encima del ruido de fondo. */
+  msConVoz?: number;
+  /**
+   * Lo que de verdad se confirmó (la tarjeta tal como él la dejó), en JSON:
+   * comparado con `json` —lo que entendió el parser— dice qué hubo que
+   * corregir. Es la señal para mejorar el dictado.
+   */
+  final?: string;
+  /** Los campos que él tuvo que cambiar antes de confirmar. Vacío = acertó todo. */
+  corregido?: string[];
+  /** Por dónde entró: el botón de voz de Don Pio o el cuadro de escribir (teclado o Gboard). */
+  entrada?: "voz" | "teclado";
 }
 
 /**
@@ -246,6 +334,9 @@ class BaseDonPio extends Dexie {
   gastos!: Table<Gasto, number>;
   ajustes!: Table<Ajuste, string>;
   informes!: Table<Informe, string>;
+  polleros!: Table<Pollero, number>;
+  movimientosPollero!: Table<MovimientoPollero, number>;
+  pagosPollero!: Table<PagoPollero, number>;
 
   constructor() {
     super("donpio");
@@ -287,6 +378,30 @@ class BaseDonPio extends Dexie {
           .toCollection()
           .modify((j) => {
             j.stockPechos = j.stockPechos ?? 0;
+          }),
+      );
+
+    this.version(7).stores({
+      polleros: "++id, nombreNorm",
+      movimientosPollero: "++id, fecha, polleroId, tipo",
+      pagosPollero: "++id, polleroId, movimientoId, fecha",
+    });
+
+    /*
+     * Las listas de deudas abiertas ahora se leen por el índice `cerrada`
+     * (antes recorrían todas las deudas de la historia en cada pantalla). Un
+     * índice solo encuentra lo que se guardó como 0 o 1: esta migración deja
+     * cualquier otro valor —un `true`/`false` de un respaldo tocado a mano—
+     * como 0/1, para que ninguna deuda abierta quede fuera de la cuenta.
+     */
+    this.version(8)
+      .stores({})
+      .upgrade((tx) =>
+        tx
+          .table<Deuda>("deudas")
+          .toCollection()
+          .modify((d) => {
+            d.cerrada = d.cerrada ? 1 : 0;
           }),
       );
   }

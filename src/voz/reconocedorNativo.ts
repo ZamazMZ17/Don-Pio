@@ -34,8 +34,24 @@ interface OpcionesIniciar {
   frasesFavorecidas?: string[];
 }
 
+/** Respuesta de `grabacionTerminar`: cómo quedó el audio del dictado. */
+export interface FinGrabacion {
+  /** Falta si no se llegó a grabar nada útil (el archivo vacío se borra). */
+  archivo?: string;
+  duracionMs?: number;
+  msConVoz?: number;
+}
+
 interface ReconocedorNativoPlugin {
   disponible(): Promise<{ disponible: boolean }>;
+  /** Solo desde Android 13 se puede grabar sin quitarle el micrófono al reconocedor. */
+  grabacionDisponible(): Promise<{ disponible: boolean; sdk: number }>;
+  /** Nunca rechaza: si no se puede grabar dice por qué y el dictado sigue sin audio. */
+  grabacionIniciar(opciones: { dias: number }): Promise<{ activa: boolean; archivo?: string; motivo?: string }>;
+  grabacionTerminar(): Promise<FinGrabacion>;
+  grabacionCancelar(): Promise<void>;
+  /** Escribe un texto en Documentos/DonPio (o en una subcarpeta suya). */
+  escribirDocumento(opciones: { nombre: string; texto: string; carpeta?: string }): Promise<{ ruta: string }>;
   iniciar(opciones: OpcionesIniciar): Promise<void>;
   detener(): Promise<void>;
   cancelar(): Promise<void>;

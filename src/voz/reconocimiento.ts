@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { SpeechRecognition } from "@capacitor-community/speech-recognition";
 import { esNativo } from "../lib/plataforma";
 import { esPluginAusente, ReconocedorNativo, type CorteNativo } from "./reconocedorNativo";
+import type { AudioDictado } from "./registroDictados";
 
 /**
  * Voz a texto.
@@ -67,14 +68,24 @@ function crearWeb(): ReconocedorWeb | null {
 /** Qué motor está sirviendo la escucha en curso. */
 type Motor = "propio" | "plugin" | "web";
 
+/** Guardar el audio de cada dictado (ver GrabadorDictado.java). */
+export interface OpcionesAudio {
+  guardar: boolean;
+  /** Los audios más viejos que esto se borran solos. */
+  dias: number;
+  /** Un dictado que acabó sin texto pero con audio: para guardarlo igual. */
+  alFallar?: (audio: AudioDictado, motivo: string) => void;
+}
+
 /**
  * @param alTerminar recibe todo lo dictado cuando él pulsa para parar (o
  *   cuando salta el tope de seguridad). Cadena vacía = no se agarró nada.
  */
 export function useReconocedor(
-  alTerminar: (texto: string) => void,
+  alTerminar: (texto: string, audio?: AudioDictado) => void,
   frasesFavorecidas: string[] = [],
   priorizarSinConexion = false,
+  opcionesAudio?: OpcionesAudio,
 ) {
   const [estado, setEstado] = useState<EstadoEscucha>("inactivo");
   const [parcial, setParcial] = useState("");
@@ -112,6 +123,29 @@ export function useReconocedor(
 
   const alTerminarRef = useRef(alTerminar);
   alTerminarRef.current = alTerminar;
+  const opcionesAudioRef = useRef(opcionesAudio);
+  opcionesAudioRef.current = opcionesAudio;
+  /** Si este dictado se está grabando en el teléfono. */
+  const grabandoAudio = useRef(false);
+
+  /**
+   * Cierra el audio del dictado. `guardar` falso lo borra (dictado
+   * abandonado). La bandera se baja antes de esperar, así que dos cierres
+   * seguidos no pueden cerrar el mismo archivo dos veces.
+   */
+  const cerrarGrabacion = useCallback(async (guardar: boolean): Promise<AudioDictado | undefined> => {
+    if (!grabandoAudio.current) return undefined;
+    grabandoAudio.current = false;
+    try {
+      if (!guardar) {
+        await ReconocedorNativo.grabacionCancelar();
+        return undefined;
+      }
+      return await ReconocedorNativo.grabacionTerminar();
+    } catch {
+      return undefined;
+    }
+  }, []);
 
   const todo = () => `${base.current} ${tramo.current}`.replace(/\s+/g, " ").trim();
 
@@ -144,7 +178,13 @@ export function useReconocedor(
     }
   }, []);
 
-  useEffect(() => soltar, [soltar]);
+  useEffect(
+    () => () => {
+      soltar();
+      void cerrarGrabacion(false);
+    },
+    [soltar, cerrarGrabacion],
+  );
 
   /** Cierra la sesión y entrega el texto. El guardia evita entregarlo dos veces. */
   const finalizar = useCallback(() => {
@@ -155,8 +195,8 @@ export function useReconocedor(
     soltar();
     setEstado("inactivo");
     setParcial("");
-    alTerminarRef.current(texto);
-  }, [soltar]);
+    void cerrarGrabacion(true).then((audio) => alTerminarRef.current(texto, audio));
+  }, [soltar, cerrarGrabacion]);
 
   /** Termina mostrando por qué falló, en vez de parecer un dictado vacío. */
   const fallar = useCallback(
@@ -169,8 +209,12 @@ export function useReconocedor(
       setEstado("error");
       setParcial("");
       setError(mensaje);
+      // El audio de un dictado que falló es justo el que más sirve estudiar.
+      void cerrarGrabacion(true).then((audio) => {
+        if (audio?.archivo) opcionesAudioRef.current?.alFallar?.(audio, mensaje);
+      });
     },
-    [finalizar, soltar],
+    [finalizar, soltar, cerrarGrabacion],
   );
 
   /** Reabre la escucha del motor propio para el siguiente tramo. */
@@ -264,6 +308,18 @@ export function useReconocedor(
 
     motor.current = "propio";
     preferirOffline.current = priorizarSinConexionRef.current;
+
+    // El audio se abre antes del primer tramo: el reconocedor lo lee de ahí
+    // en vez de abrir el micrófono él (ver GrabadorDictado.java). Un APK
+    // viejo o un Android anterior al 13 contestan que no, y se sigue sin audio.
+    const audio = opcionesAudioRef.current;
+    if (audio?.guardar) {
+      const r = await ReconocedorNativo.grabacionIniciar({ dias: audio.dias }).catch(() => ({
+        activa: false,
+      }));
+      grabandoAudio.current = r.activa;
+    }
+
     activo.current = true;
     try {
       // La primera llamada puede pedir el permiso del micrófono.
@@ -275,11 +331,12 @@ export function useReconocedor(
       });
     } catch (e) {
       activo.current = false;
+      void cerrarGrabacion(false);
       if (e instanceof Error && /sin-permiso/.test(e.message)) throw new Error("sin-permiso");
       throw e;
     }
     setEstado("escuchando");
-  }, [alCortePropio]);
+  }, [alCortePropio, cerrarGrabacion]);
 
   /** El plugin de la comunidad dejó de escuchar. ¿Fue él, o solo una pausa? */
   const alCortar = useCallback(() => {
@@ -430,9 +487,10 @@ export function useReconocedor(
     tramo.current = "";
     if (motor.current === "plugin" && esNativo) void SpeechRecognition.stop().catch(() => {});
     soltar();
+    void cerrarGrabacion(false);
     setEstado("inactivo");
     setParcial("");
-  }, [soltar]);
+  }, [soltar, cerrarGrabacion]);
 
   return { estado, parcial, error, iniciar, detener, cancelar };
 }

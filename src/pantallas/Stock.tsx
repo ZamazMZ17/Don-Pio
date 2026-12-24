@@ -233,9 +233,11 @@ export function Stock({
         </BotonPrincipal>
         <button
           onClick={ahoraNo}
+          className="toque"
           style={{
             height: 52,
             width: "100%",
+            borderRadius: "var(--radio-pill)",
             color: "var(--texto-3)",
             fontSize: 16,
             textAlign: "center",
@@ -270,6 +272,7 @@ function Campo({
     <button
       onClick={onClick}
       aria-label={`${rotulo}: ${valor || "sin cantidad"}`}
+      className="toque"
       style={{
         ...S.tarjeta,
         flex: 1,
@@ -278,22 +281,28 @@ function Campo({
         padding: "10px 14px 12px",
         // Ancho fijo en los dos estados — si cambiara de 1px a 2px al
         // activarse, el contenido saltaría un pixel al pasar de un campo a
-        // otro con box-sizing: border-box.
-        border: activo ? "2px solid var(--acento)" : "2px solid var(--linea)",
+        // otro con box-sizing: border-box. Transparente en vez de quitarlo
+        // del todo, por la misma razón: un borde que aparece de la nada
+        // también corre el contenido.
+        border: activo ? "2px solid var(--acento-claro)" : "2px solid transparent",
         background: activo ? "var(--acento-900)" : "var(--superficie)",
       }}
     >
       <div style={{ ...S.rotulo, fontSize: 11, marginBottom: 4 }}>{rotulo}</div>
       <div
         style={{
-          fontSize: 42,
+          // Escala con el ancho: a 42px fijos, en un teléfono de 360 «S/ 11.50»
+          // no cabía y el número se partía en dos líneas, montado sobre el «S/».
+          fontSize: "clamp(30px, 10vw, 42px)",
           fontWeight: 700,
           lineHeight: 1,
           letterSpacing: -1,
+          whiteSpace: "nowrap",
+          fontVariantNumeric: "tabular-nums",
           color: valor ? "var(--texto)" : "var(--texto-5)",
         }}
       >
-        {prefijo && <span style={{ fontSize: 24, color: "var(--texto-4)" }}>{prefijo}</span>}
+        {prefijo && <span style={{ fontSize: "0.5em", color: "var(--texto-4)", letterSpacing: 0 }}>{prefijo}</span>}
         {valor || "0"}
         {activo && (
           <span

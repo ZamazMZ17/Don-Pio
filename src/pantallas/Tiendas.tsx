@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { History, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowUpDown, History, Plus, Search, Trash2 } from "lucide-react";
 import { db } from "../db/db";
-import { useAjuste, useMemoriaScroll } from "../lib/ganchos";
+import { useAjuste, useMemoriaScroll, useSinRepetir } from "../lib/ganchos";
 import { CLAVE_ORDEN_TIENDAS, guardarAjuste } from "../voz/ajustes";
 import {
   actualizarTienda,
@@ -36,6 +36,7 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
   const [borrando, setBorrando] = useState<number | null>(null);
   /** Si justo ahora tenía saldo pendiente y no se pudo borrar, para avisarlo. */
   const [noSePudo, setNoSePudo] = useState<{ id: number; deuda: Centimos } | null>(null);
+  const unaVez = useSinRepetir();
   /** Las deudas viejas se fechan ayer: son de «antes», no de hoy. */
   const ayer = sumarDias(hoyISO(), -1);
   /** "ruta" (por parada, como se reparte) o "abc" (alfabético, para buscar). */
@@ -85,11 +86,13 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
   const crear = () => {
     const nombre = nombreNuevo.trim();
     if (!nombre) return;
-    void crearTienda(nombre).then(() => {
-      avisoGuardado();
-      setNombreNuevo("");
-      setAgregando(false);
-    });
+    unaVez(() =>
+      crearTienda(nombre).then(() => {
+        avisoGuardado();
+        setNombreNuevo("");
+        setAgregando(false);
+      }),
+    );
   };
 
   const guardarNombre = (id: number, actual: string) => {
@@ -116,13 +119,15 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
               minHeight: 52,
               display: "inline-flex",
               alignItems: "center",
+              gap: 5,
               whiteSpace: "nowrap",
               padding: "0 10px",
               margin: "-14px -6px",
               flex: "none",
             }}
           >
-            {ordenTiendas === "abc" ? "A–Z ⇅" : "Por ruta ⇅"}
+            {ordenTiendas === "abc" ? "A–Z" : "Por ruta"}
+            <ArrowUpDown size={14} strokeWidth={2.2} style={{ flexShrink: 0 }} />
           </button>
         }
       />
@@ -148,6 +153,9 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
             placeholder="Buscar una tienda"
             style={{
               flex: 1,
+              // Todo el alto del recuadro: antes solo respondía una franja de
+              // ~22 px en medio y el dedo caía fuera.
+              alignSelf: "stretch",
               background: "none",
               border: "none",
               outline: "none",
@@ -159,7 +167,7 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
         <button
           aria-label="Nueva tienda"
           onClick={() => setAgregando((v) => !v)}
-          className="pulsable"
+          className="toque"
           style={{
             // El directorio se construye solo desde los dictados — agregar
             // a mano es el camino secundario, así que no compite en peso
@@ -167,8 +175,8 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
             flex: "none",
             width: 52,
             height: 52,
-            borderRadius: "var(--radio)",
-            border: "1.5px solid var(--borde)",
+            borderRadius: "50%",
+            background: "var(--hundido)",
             color: "var(--texto-2)",
             display: "flex",
             alignItems: "center",
@@ -180,7 +188,7 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
       </div>
 
       {agregando && (
-        <div style={{ flex: "none", padding: "0 20px 12px" }}>
+        <div style={{ flex: "none", padding: "0 20px 12px", animation: "dppop .2s var(--resorte)" }}>
           <div style={{ ...S.tarjeta, padding: 16, display: "flex", gap: 8 }}>
             <input
               autoFocus
@@ -193,7 +201,7 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
                 minWidth: 0,
                 height: 54,
                 borderRadius: "var(--radio)",
-                border: "1.5px solid var(--borde)",
+                border: "none",
                 background: "var(--hundido)",
                 padding: "0 14px",
                 fontSize: 17,
@@ -201,15 +209,15 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
             />
             <button
               onClick={crear}
-              className="pulsable-acento"
+              className="toque"
               disabled={!nombreNuevo.trim()}
               style={{
                 flex: "none",
                 width: 90,
                 height: 54,
-                borderRadius: "var(--radio)",
-                border: "1.5px solid var(--acento)",
-                color: "var(--acento-300)",
+                borderRadius: "var(--radio-pill)",
+                background: "var(--acento-solido)",
+                color: "var(--sobre-solido)",
                 fontSize: 16,
                 fontWeight: 600,
                 display: "flex",
@@ -270,7 +278,7 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
           const abierta = editando === t.id;
 
           return (
-            <div key={t.id} style={{ ...S.tarjeta, borderRadius: 12, padding: "14px 16px" }}>
+            <div key={t.id} style={{ ...S.tarjeta, borderRadius: 12, padding: "0 16px 14px" }}>
               <button
                 onClick={() => {
                   setEditando(abierta ? null : t.id!);
@@ -279,7 +287,9 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
                   setBorrando(null);
                   setNoSePudo(null);
                 }}
-                style={{ width: "100%" }}
+                // Toda la cabecera de la tarjeta responde, no solo el texto:
+                // el relleno de arriba pasa al botón.
+                style={{ width: "100%", padding: "14px 0 0", minHeight: 52 }}
               >
                 <div
                   style={{
@@ -320,7 +330,7 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
                     marginTop: 14,
                     paddingTop: 14,
                     borderTop: "1px solid var(--borde)",
-                    animation: "dpup .2s ease-out",
+                    animation: "dppop .22s var(--resorte)",
                   }}
                 >
                   {/*
@@ -330,15 +340,15 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
                   */}
                   <button
                     onClick={() => abrirFicha(t.id!)}
-                    className="pulsable"
+                    className="toque"
                     style={{
                       width: "100%",
                       minHeight: 54,
                       marginBottom: 18,
-                      borderRadius: "var(--radio)",
-                      border: "1.5px solid var(--acento)",
-                      background: "var(--acento-900)",
-                      color: "var(--acento-200)",
+                      borderRadius: "var(--radio-pill)",
+                      background: "var(--acento-solido)",
+                      boxShadow: "var(--sombra-sm)",
+                      color: "var(--sobre-solido)",
                       fontSize: 16,
                       fontWeight: 600,
                       display: "flex",
@@ -365,23 +375,23 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
                         minWidth: 0,
                         height: 54,
                         borderRadius: "var(--radio)",
-                        border: "1.5px solid var(--borde)",
+                        border: "none",
                         background: "var(--hundido)",
                         padding: "0 14px",
                         fontSize: 17,
                       }}
                     />
                     <button
-                      className="pulsable-acento"
+                      className="toque"
                       disabled={!nombreEdit.trim() || nombreEdit.trim() === t.nombre}
                       onClick={() => guardarNombre(t.id!, t.nombre)}
                       style={{
                         flex: "none",
                         width: 96,
                         height: 54,
-                        borderRadius: "var(--radio)",
-                        border: "1.5px solid var(--acento)",
-                        color: "var(--acento-300)",
+                        borderRadius: "var(--radio-pill)",
+                        background: "var(--acento-solido)",
+                        color: "var(--sobre-solido)",
                         fontSize: 16,
                         fontWeight: 600,
                         display: "flex",
@@ -408,31 +418,33 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
                         minWidth: 0,
                         height: 54,
                         borderRadius: "var(--radio)",
-                        border: "1.5px solid var(--borde)",
+                        border: "none",
                         background: "var(--hundido)",
                         padding: "0 14px",
                         fontSize: 18,
                       }}
                     />
                     <button
-                      className="pulsable-acento"
+                      className="toque"
                       disabled={!Number(monto.replace(",", "."))}
                       onClick={() => {
                         const n = Number(monto.replace(",", "."));
                         if (!Number.isFinite(n) || n <= 0) return;
-                        void agregarDeuda(t.id!, aCentimos(n), ayer).then(() => {
-                          avisoGuardado();
-                          setEditando(null);
-                          setMonto("");
-                        });
+                        unaVez(() =>
+                          agregarDeuda(t.id!, aCentimos(n), ayer).then(() => {
+                            avisoGuardado();
+                            setEditando(null);
+                            setMonto("");
+                          }),
+                        );
                       }}
                       style={{
                         flex: "none",
                         width: 96,
                         height: 54,
-                        borderRadius: "var(--radio)",
-                        border: "1.5px solid var(--acento)",
-                        color: "var(--acento-300)",
+                        borderRadius: "var(--radio-pill)",
+                        background: "var(--acento-solido)",
+                        color: "var(--sobre-solido)",
                         fontSize: 16,
                         fontWeight: 600,
                         display: "flex",
@@ -447,6 +459,7 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
 
                   {saldoVieja > 0 && (
                     <button
+                      className="toque"
                       onClick={() => {
                         void cerrarDeudas(t.id!).then(() => {
                           avisoGuardado();
@@ -457,6 +470,7 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
                         marginTop: 10,
                         height: 48,
                         width: "100%",
+                        borderRadius: "var(--radio-pill)",
                         color: "var(--texto-3)",
                         fontSize: 15,
                         textAlign: "center",
@@ -502,6 +516,7 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
                           ¿Borrar {t.nombre}? No se puede deshacer.
                         </div>
                         <button
+                          className="toque"
                           onClick={() => {
                             void borrarTienda(t.id!).then((r) => {
                               setBorrando(null);
@@ -518,9 +533,9 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
                             flex: "none",
                             height: 44,
                             padding: "0 16px",
-                            borderRadius: "var(--radio)",
-                            border: "1.5px solid var(--rojo)",
-                            color: "var(--rojo)",
+                            borderRadius: "var(--radio-pill)",
+                            background: "var(--rojo-solido)",
+                            color: "var(--sobre-solido)",
                             fontSize: 15,
                             fontWeight: 600,
                           }}
@@ -530,10 +545,12 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
                       </div>
                     ) : (
                       <button
+                        className="toque"
                         onClick={() => setBorrando(t.id!)}
                         style={{
                           height: 48,
                           width: "100%",
+                          borderRadius: "var(--radio-pill)",
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "center",

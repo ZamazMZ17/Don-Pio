@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { LayoutList, MoreHorizontal, Store, Undo2 } from "lucide-react";
 
 import { db, type Tienda } from "./db/db";
 import { cerrarDiasPasados, leerJornada, limpiarMigajas } from "./db/jornada";
+import { respaldoAutomatico } from "./db/respaldoAutomatico";
 import { registrarEntrega } from "./db/entregas";
 import { registrarCobro } from "./db/entregas";
 import { contextoDeRuta, crearTienda, identificar, precioEfectivoKg } from "./db/tiendas";
 import { aCentimos, aCobrar, aGramos } from "./lib/dinero";
-import { hoyISO, type DiaISO } from "./lib/fecha";
+import { hoyISO, minutoDelDia, type DiaISO } from "./lib/fecha";
 import { avisoAtencion, avisoEntendido, avisoEscuchando, avisoGuardado, configurarAviso } from "./lib/aviso";
 import { useAjuste, useAjusteBool, useTema } from "./lib/ganchos";
 import { useBotonAtras } from "./lib/atras";
@@ -19,6 +20,10 @@ import {
   CLAVE_STOCK_OFRECIDO,
   CLAVE_VER_AGENDA,
   CLAVE_VOZ_SIN_CONEXION,
+  CLAVE_GUARDAR_AUDIO,
+  CLAVE_DIAS_AUDIO,
+  CLAVE_AUDIO_FALLOS,
+  CLAVE_AUDIO_AUTO_APAGADO,
   HORA_TOPE_STOCK,
   guardarAjuste,
   leerAjuste,
@@ -31,6 +36,12 @@ import {
   limpiarAudiosViejos,
   type Interpretacion,
 } from "./voz/interpretar";
+import {
+  camposCorregidos,
+  guardarDictadoFallido,
+  guardarResultadoDictado,
+  type AudioDictado,
+} from "./voz/registroDictados";
 import { useReconocedor } from "./voz/reconocimiento";
 import type { Candidata, Contexto } from "./tiendas/emparejar";
 import { intencionVacia, type Intencion } from "./voz/intencion";
@@ -38,16 +49,9 @@ import { intencionVacia, type Intencion } from "./voz/intencion";
 import { Hoy } from "./pantallas/Hoy";
 import { Detalle } from "./pantallas/Detalle";
 import { Cobranza } from "./pantallas/Cobranza";
-import { Cierre } from "./pantallas/Cierre";
 import { Stock, type StockInicial } from "./pantallas/Stock";
 import { Tiendas } from "./pantallas/Tiendas";
-import { Historial } from "./pantallas/Historial";
-import { Dia } from "./pantallas/Dia";
-import { Ajustes } from "./pantallas/Ajustes";
 import { Menu } from "./pantallas/Menu";
-import { FichaTienda } from "./pantallas/FichaTienda";
-import { Tutorial } from "./pantallas/Tutorial";
-import { Gastos } from "./pantallas/Gastos";
 import {
   BotonMas,
   BotonMic,
@@ -57,8 +61,23 @@ import {
   type Propuesta,
 } from "./ui/Dictado";
 import { HojaNovedades, useNovedades } from "./ui/Novedades";
-import { Tour } from "./ui/Tour";
 import { atrasDesde, type OrigenDetalle, type OrigenFicha, type Pantalla } from "./lib/navegacion";
+
+/*
+ * Las pantallas de uso ocasional se cargan la primera vez que se abren, no
+ * al arrancar: el arranque solo interpreta lo de todos los días (Hoy,
+ * Cobranza, Detalle, Tiendas). Siguen dentro del APK, así que abrirlas no
+ * necesita señal.
+ */
+const Cierre = lazy(() => import("./pantallas/Cierre").then((m) => ({ default: m.Cierre })));
+const Historial = lazy(() => import("./pantallas/Historial").then((m) => ({ default: m.Historial })));
+const Dia = lazy(() => import("./pantallas/Dia").then((m) => ({ default: m.Dia })));
+const Ajustes = lazy(() => import("./pantallas/Ajustes").then((m) => ({ default: m.Ajustes })));
+const FichaTienda = lazy(() => import("./pantallas/FichaTienda").then((m) => ({ default: m.FichaTienda })));
+const Tutorial = lazy(() => import("./pantallas/Tutorial").then((m) => ({ default: m.Tutorial })));
+const Gastos = lazy(() => import("./pantallas/Gastos").then((m) => ({ default: m.Gastos })));
+const Polleros = lazy(() => import("./pantallas/Polleros").then((m) => ({ default: m.Polleros })));
+const Tour = lazy(() => import("./ui/Tour").then((m) => ({ default: m.Tour })));
 
 export default function App() {
   const [pantalla, setPantalla] = useState<Pantalla>("hoy");
@@ -131,7 +150,14 @@ export default function App() {
   useEffect(() => {
     // Cerrar primero y barrer después: al cerrar puede quedar alguna deuda
     // vieja por debajo de la moneda, y así se limpia en la misma pasada.
-    void cerrarDiasPasados(fecha).then(() => limpiarMigajas());
+    // La copia automática va después de cerrar los días atrasados: así la del
+    // día ya trae sus deudas.
+    // y espera a que la app esté quieta: con un año de datos son ~8 MB de
+    // texto, y armarlo al abrir competía con la primera pantalla.
+    void cerrarDiasPasados(fecha)
+      .then(() => limpiarMigajas())
+      .then(() => new Promise((r) => setTimeout(r, 20_000)))
+      .then(() => respaldoAutomatico());
     void limpiarAudiosViejos();
   }, [fecha]);
 
@@ -211,7 +237,16 @@ export default function App() {
 
       const { resultado } = await identificar(intencion.cliente, fecha);
       if (resultado.decision === "ambiguo" || resultado.decision === "nueva") avisoAtencion();
-      setPropuesta({ intencion, emparejamiento: resultado, transcripcion, dictadoId });
+      setPropuesta({
+        intencion,
+        emparejamiento: resultado,
+        transcripcion,
+        dictadoId,
+        // Lo que entendió el parser y a quién propuso: al confirmar se compara
+        // con lo que él dejó para saber qué hubo que corregir.
+        original: intencion,
+        tiendaPropuesta: resultado.mejor?.tienda.id ?? null,
+      });
     },
     [fecha, jornada],
   );
@@ -225,11 +260,11 @@ export default function App() {
    * unos segundos no estorba — repartiendo, esperar a la nube sí.
    */
   const procesar = useCallback(
-    async (texto: string) => {
+    async (texto: string, entrada: "voz" | "teclado", audio?: AudioDictado) => {
       setEscribiendo(false);
       setPensando(true);
       try {
-        await proponer(await interpretarYa(texto));
+        await proponer(await interpretarYa(texto, audio, entrada));
       } finally {
         setPensando(false);
       }
@@ -243,20 +278,64 @@ export default function App() {
    * aquí, así que una pausa a mitad de frase ya no pierde el dictado.
    */
   const priorizarSinConexion = useAjusteBool(CLAVE_VOZ_SIN_CONEXION, false);
+  const guardarAudio = useAjusteBool(CLAVE_GUARDAR_AUDIO, true);
+  const diasAudio = Number(useAjuste(CLAVE_DIAS_AUDIO, "60")) || 60;
+
+  /**
+   * ¿Este teléfono deja grabar y reconocer a la vez? Si un dictado grabado
+   * sale sin texto aunque el micrófono oyó voz, puede ser ruido — o que el
+   * reconocedor no acepta el audio que le pasa la app y se queda sordo. A los
+   * dos seguidos se apaga la grabación sola y se avisa: el dictado vuelve a
+   * funcionar como antes, y en Ajustes se explica qué pasó.
+   */
+  const vigilarAudio = useCallback(async (texto: string, audio?: AudioDictado) => {
+    if (!audio?.archivo) return;
+    const fallos = Number((await leerAjuste(CLAVE_AUDIO_FALLOS)) ?? "0") || 0;
+    const sordo = !texto && (audio.msConVoz ?? 0) > 700;
+    if (!sordo) {
+      if (fallos) await guardarAjuste(CLAVE_AUDIO_FALLOS, "0");
+      return;
+    }
+    if (fallos + 1 < 2) {
+      await guardarAjuste(CLAVE_AUDIO_FALLOS, String(fallos + 1));
+      return;
+    }
+    await guardarAjuste(CLAVE_AUDIO_FALLOS, "0");
+    await guardarAjuste(CLAVE_GUARDAR_AUDIO, "0");
+    await guardarAjuste(CLAVE_AUDIO_AUTO_APAGADO, "1");
+    setAvisoAjuste(
+      "Este teléfono no reconoce la voz mientras graba el audio, así que se apagó la grabación. El dictado vuelve a funcionar como antes.",
+    );
+  }, []);
+
   const rec = useReconocedor(
     useCallback(
-      (texto: string) => {
+      (texto: string, audio?: AudioDictado) => {
+        void vigilarAudio(texto, audio);
         if (!texto) {
           avisoAtencion();
+          // Sin texto pero con audio: se guarda igual, es justo lo que más
+          // sirve para estudiar por qué no entendió.
+          if (audio?.archivo) {
+            void guardarDictadoFallido(audio, "no se reconoció nada", hoyISO(), minutoDelDia());
+          }
           return;
         }
         avisoEntendido();
-        void procesar(texto);
+        void procesar(texto, "voz", audio);
       },
-      [procesar],
+      [procesar, vigilarAudio],
     ),
     frasesFavorecidas,
     priorizarSinConexion,
+    {
+      guardar: guardarAudio,
+      dias: diasAudio,
+      alFallar: (audio, motivo) => {
+        void vigilarAudio("", audio);
+        void guardarDictadoFallido(audio, motivo, hoyISO(), minutoDelDia());
+      },
+    },
   );
 
   /**
@@ -296,59 +375,85 @@ export default function App() {
   }, [rec, escuchando, modoTeclado]);
 
   /** Confirma la propuesta. Aquí es donde por fin se escribe en la base. */
+  const confirmarYa = async (tiendaId: number | null, nombreEscrito?: string) => {
+    if (!propuesta) return;
+    const { intencion: i } = propuesta;
+
+    const ctx: Contexto = await contextoDeRuta(fecha);
+    const id =
+      tiendaId ??
+      (await crearTienda(nombreEscrito || i.cliente || "Cliente nuevo", {
+        pesa: i.sinPesar ? 0 : 1,
+      })).id!;
+
+    // Qué tuvo que corregir de lo que entendió el dictado: la señal para
+    // mejorarlo (ver registroDictados.ts y Ajustes → Audios del dictado).
+    if (propuesta.dictadoId !== undefined && propuesta.original) {
+      const tiendaCambio = (tiendaId ?? null) !== (propuesta.tiendaPropuesta ?? null);
+      void guardarResultadoDictado(
+        propuesta.dictadoId,
+        i,
+        camposCorregidos(propuesta.original, i, tiendaCambio),
+      );
+    }
+
+    if (i.intencion === "registrar_pago" || i.intencion === "abono_deuda") {
+      // «Pagó todo» sin monto: se cobra la cuenta entera que tenga abierta,
+      // redondeada a la moneda mínima (10 céntimos) y con el resto perdonado
+      // como descuento — igual que el botón «Me pagó todo» de Cobranza.
+      const monto = i.pagoTodo
+        ? aCobrar(await cuentaTotalDe(id, fecha))
+        : aCentimos(i.monto ?? 0);
+      await registrarCobro(id, monto, { fecha, aceptarRedondeo: i.pagoTodo });
+    } else {
+      const tienda = await db.tiendas.get(id);
+      const entregaId = await registrarEntrega(
+        {
+          tiendaId: id,
+          pollos: i.pollos,
+          piernas: i.piernas,
+          pechos: i.pechos,
+          sinPesar: i.sinPesar,
+          tandas: i.tandasKg.map(aGramos),
+          peso: i.pesoTotalKg ? aGramos(i.pesoTotalKg) : undefined,
+          // Sin precio dictado se usa el que le toca hoy: el base del día más
+          // la diferencia de la tienda, o su precio de siempre. Es lo que hace
+          // que «lo de siempre» funcione y que el base mueva a todos a la vez.
+          precioKg: i.precioPorKg
+            ? aCentimos(i.precioPorKg)
+            : precioEfectivoKg(tienda, jornada?.precioBaseKg ?? 0),
+          precioPollo: tienda?.precioPolloDefecto,
+          totalDictado: i.totalDictado ? aCentimos(i.totalDictado) : undefined,
+          notas: i.notas,
+        },
+        ctx,
+        { fecha, dictado: i.cliente },
+      );
+      // Solo si vino de un dictado: en la vista de ruta se registra tocando
+      // la tienda, sin dictado que ligar.
+      if (propuesta.dictadoId !== undefined) await ligarAEntrega(propuesta.dictadoId, entregaId);
+    }
+
+    avisoGuardado();
+    setPropuesta(null);
+  };
+
+  /**
+   * «Confirmar» con doble toque creaba dos entregas: el segundo toque llegaba
+   * antes de que el primero terminara de guardar y de cerrar la tarjeta.
+   */
+  const confirmando = useRef(false);
   const confirmar = useCallback(
     async (tiendaId: number | null, nombreEscrito?: string) => {
-      if (!propuesta) return;
-      const { intencion: i } = propuesta;
-
-      const ctx: Contexto = await contextoDeRuta(fecha);
-      const id =
-        tiendaId ??
-        (await crearTienda(nombreEscrito || i.cliente || "Cliente nuevo", {
-          pesa: i.sinPesar ? 0 : 1,
-        })).id!;
-
-      if (i.intencion === "registrar_pago" || i.intencion === "abono_deuda") {
-        // «Pagó todo» sin monto: se cobra la cuenta entera que tenga abierta,
-        // redondeada a la moneda mínima (10 céntimos) y con el resto perdonado
-        // como descuento — igual que el botón «Me pagó todo» de Cobranza.
-        const monto = i.pagoTodo
-          ? aCobrar(await cuentaTotalDe(id, fecha))
-          : aCentimos(i.monto ?? 0);
-        await registrarCobro(id, monto, { fecha, aceptarRedondeo: i.pagoTodo });
-      } else {
-        const tienda = await db.tiendas.get(id);
-        const entregaId = await registrarEntrega(
-          {
-            tiendaId: id,
-            pollos: i.pollos,
-            piernas: i.piernas,
-            pechos: i.pechos,
-            sinPesar: i.sinPesar,
-            tandas: i.tandasKg.map(aGramos),
-            peso: i.pesoTotalKg ? aGramos(i.pesoTotalKg) : undefined,
-            // Sin precio dictado se usa el que le toca hoy: el base del día más
-            // la diferencia de la tienda, o su precio de siempre. Es lo que hace
-            // que «lo de siempre» funcione y que el base mueva a todos a la vez.
-            precioKg: i.precioPorKg
-              ? aCentimos(i.precioPorKg)
-              : precioEfectivoKg(tienda, jornada?.precioBaseKg ?? 0),
-            precioPollo: tienda?.precioPolloDefecto,
-            totalDictado: i.totalDictado ? aCentimos(i.totalDictado) : undefined,
-            notas: i.notas,
-          },
-          ctx,
-          { fecha, dictado: i.cliente },
-        );
-        // Solo si vino de un dictado: en la vista de ruta se registra tocando
-        // la tienda, sin dictado que ligar.
-        if (propuesta.dictadoId !== undefined) await ligarAEntrega(propuesta.dictadoId, entregaId);
+      if (!propuesta || confirmando.current) return;
+      confirmando.current = true;
+      try {
+        await confirmarYa(tiendaId, nombreEscrito);
+      } finally {
+        confirmando.current = false;
       }
-
-      avisoGuardado();
-      setPropuesta(null);
     },
-    [propuesta, fecha],
+    [propuesta, fecha, jornada],
   );
 
   /**
@@ -559,6 +664,7 @@ export default function App() {
       }}
     >
 
+      <Suspense fallback={null}>
       {pantalla === "hoy" && (
         <Hoy
           fecha={fecha}
@@ -649,10 +755,12 @@ export default function App() {
       )}
       {pantalla === "ajustes" && <Ajustes volver={salir} />}
       {pantalla === "gastos" && <Gastos fecha={fecha} volver={salir} />}
+      {pantalla === "polleros" && <Polleros volver={salir} />}
       {pantalla === "tutorial" && (
         <Tutorial volver={salir} empezarTour={() => setTourAbierto(true)} />
       )}
       {pantalla === "menu" && <Menu ir={ir} />}
+      </Suspense>
 
       {/* Capa de voz: micrófono, escucha y confirmación */}
       {conPestanas && (
@@ -674,7 +782,7 @@ export default function App() {
           {escuchando && <HojaEscuchando texto={rec.parcial} onTerminar={rec.detener} />}
           {escribiendo && (
             <HojaEscribir
-              onEnviar={(t) => void procesar(t)}
+              onEnviar={(t) => void procesar(t, "teclado")}
               onCerrar={() => setEscribiendo(false)}
             />
           )}
@@ -684,11 +792,12 @@ export default function App() {
                 pointerEvents: "auto",
                 margin: "0 18px 14px",
                 background: "var(--superficie)",
-                borderRadius: "var(--radio)",
+                borderRadius: "var(--radio-lg)",
                 padding: 16,
                 fontSize: 15,
                 color: "var(--ambar)",
-                border: "1px solid var(--borde)",
+                boxShadow: "var(--sombra-md)",
+                animation: "dphoja .2s var(--resorte)",
               }}
             >
               {rec.error}
@@ -700,11 +809,12 @@ export default function App() {
                 pointerEvents: "auto",
                 margin: "0 18px 14px",
                 background: "var(--superficie)",
-                borderRadius: "var(--radio)",
+                borderRadius: "var(--radio-lg)",
                 padding: 16,
                 fontSize: 15,
                 color: "var(--ambar)",
-                border: "1px solid var(--borde)",
+                boxShadow: "var(--sombra-md)",
+                animation: "dphoja .2s var(--resorte)",
               }}
             >
               {avisoAjuste}
@@ -766,7 +876,9 @@ export default function App() {
         oscurecido y parecería que se pueden tocar.
       */}
       {tourAbierto && (
-        <Tour pantalla={pantalla} irA={ir} cerrar={() => setTourAbierto(false)} />
+        <Suspense fallback={null}>
+          <Tour pantalla={pantalla} irA={ir} cerrar={() => setTourAbierto(false)} />
+        </Suspense>
       )}
     </div>
   );
@@ -796,15 +908,19 @@ function BarraPestanas({ actual, ir }: { actual: Pantalla; ir: (p: Pantalla) => 
 
   return (
     <div
+      className="vidrio"
       style={{
         pointerEvents: "auto",
         position: "relative",
-        background: "var(--hundido)",
+        // El material translúcido de iOS: un eco de lo que hay detrás,
+        // difuminado — ver --superficie-vidrio en estilos.css. Cae de vuelta
+        // a un color sólido si el WebView no soporta backdrop-filter.
+        background: "var(--superficie-vidrio)",
         borderTop: "1px solid var(--linea)",
         display: "flex",
         alignItems: "flex-start",
         // Por encima de la barra de gestos de Android.
-        padding: "6px 8px calc(14px + var(--seguro-abajo))",
+        padding: "8px 8px calc(14px + var(--seguro-abajo))",
       }}
     >
       {pestanas.map(({ icono: Icono, label, destino }) => {
@@ -814,18 +930,19 @@ function BarraPestanas({ actual, ir }: { actual: Pantalla; ir: (p: Pantalla) => 
             key={destino}
             data-tour={`tab-${destino === "menu" ? "mas" : destino}`}
             onClick={() => ir(destino)}
+            className="toque"
             style={{
               flex: 1,
               display: "flex",
               flexDirection: "column",
               alignItems: "center",
-              gap: 3,
+              gap: 4,
               padding: "4px 0",
               color: activa ? "var(--acento-claro)" : "var(--texto-4)",
             }}
           >
-            <Icono size={20} strokeWidth={activa ? 2.3 : 2} />
-            <div style={{ fontSize: 11, fontWeight: 500 }}>{label}</div>
+            <Icono size={21} strokeWidth={activa ? 2.4 : 2} />
+            <div style={{ fontSize: 11, fontWeight: activa ? 700 : 500 }}>{label}</div>
           </button>
         );
       })}

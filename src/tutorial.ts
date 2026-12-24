@@ -23,6 +23,7 @@ export type IconoPaso =
   | "RotateCcw"
   | "CalendarClock"
   | "Settings"
+  | "Truck"
   | "Bird";
 
 export interface PasoTutorial {
@@ -121,11 +122,21 @@ export const PASOS: PasoTutorial[] = [
     ],
   },
   {
+    icono: "Truck",
+    titulo: "9 · Cuando compras o vendes entre repartidores",
+    cuerpo: [
+      "A veces te falta mercadería y le compras a otro repartidor, o te sobra y le vendes. En Más → Polleros apuntas eso, aparte de tus clientes.",
+      "Lo que le compras entra a tu stock del día, igual que si lo hubieras cargado tú; lo que le vendes sale, igual que una entrega.",
+      "Cada pollero lleva su propia cuenta de cuánto le debes o te debe, separada de la de tus clientes.",
+    ],
+  },
+  {
     icono: "Settings",
-    titulo: "9 · Ajustes",
+    titulo: "10 · Ajustes",
     cuerpo: [
       "Ahí eliges si la app se ve clara u oscura, la hora de cierre, y si quieres el sonido al guardar.",
-      "También está el respaldo: guarda una copia de vez en cuando, sobre todo antes de cambiar de teléfono.",
+      "El respaldo se hace solo cada día, en Documentos › DonPio › Respaldos del teléfono. Si cambias de teléfono, copia esa carpeta y restáurala desde aquí.",
+      "En «Audios del dictado» ves cuántas veces acierta el dictado y qué es lo que más le corriges. Los audios quedan en Documentos › DonPio › Audios para estudiarlos.",
       "Y «Ver la Agenda en Hoy», por si quieres además la lista de lo ya entregado del día.",
     ],
     truco: "La clave de Gemini es solo para los informes del día y de la semana. El dictado funciona sin ella.",

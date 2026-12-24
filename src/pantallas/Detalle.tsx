@@ -5,17 +5,17 @@ import { db } from "../db/db";
 import {
   agregarTanda as agregarTandaDB,
   borrarEntrega,
+  cobrarDeudas,
   cobrarEntrega,
   cobrosDe,
   deshacerCobro,
   editarEntrega,
   fijarPeso,
   fijarTotal,
-  registrarCobro,
 } from "../db/entregas";
 import { actualizarTienda, deudaDetalle } from "../db/tiendas";
 import { aCentimos, aCobrar, aGramos, kg, money } from "../lib/dinero";
-import { diaCorto } from "../lib/fecha";
+import { diaCorto, hoyISO } from "../lib/fecha";
 import { avisoGuardado } from "../lib/aviso";
 import { BotonPrincipal, Cabecera, Contador, Fila, S } from "../ui/base";
 
@@ -48,7 +48,7 @@ function CampoNumero({
           height: 46,
           textAlign: "right",
           borderRadius: "var(--radio-sm)",
-          border: "1.5px solid var(--borde)",
+          border: "none",
           background: "var(--hundido)",
           padding: "0 10px",
           fontSize: 22,
@@ -102,13 +102,24 @@ export function Detalle({
   const datos = useLiveQuery(async () => {
     const entrega = await db.entregas.get(entregaId);
     if (!entrega) return null;
-    const [tienda, deuda, cobros] = await Promise.all([
+    const hoy = hoyISO();
+    const [tienda, deuda, cobrosDelDia, cobrosDeHoy, jornada] = await Promise.all([
       db.tiendas.get(entrega.tiendaId),
       deudaDetalle(entrega.tiendaId),
       // Lo que le cobró ese día, para poder deshacer uno mal tecleado.
       cobrosDe(entrega.tiendaId, entrega.fecha),
+      // Abierta desde un día viejo del Historial: lo que se le cobró **hoy** a
+      // la deuda que nació de esta entrega va fechado hoy (cuando entró la
+      // plata), así que no sale en «ese día» — sin esto no habría desde dónde
+      // deshacerlo.
+      entrega.fecha === hoy ? Promise.resolve([]) : cobrosDe(entrega.tiendaId, hoy),
+      db.jornadas.get(entrega.fecha),
     ]);
-    return { entrega, tienda, deuda, cobros };
+    const cobros = [
+      ...cobrosDelDia,
+      ...cobrosDeHoy.filter((c) => c.pagos.some((p) => p.entregaId === entrega.id)),
+    ].sort((a, b) => b.creada - a.creada);
+    return { entrega, tienda, deuda, cobros, cerrada: jornada?.estado === "cerrada" };
   }, [entregaId]);
 
   if (datos === undefined) return null;
@@ -117,7 +128,7 @@ export function Detalle({
     return null;
   }
 
-  const { entrega: e, tienda, deuda, cobros } = datos;
+  const { entrega: e, tienda, deuda, cobros, cerrada } = datos;
   const cobrado = e.totalCobrado + e.descuentoRedondeo;
   const saldo = Math.max(0, e.totalCalculado - cobrado);
 
@@ -192,7 +203,15 @@ export function Detalle({
         }}
       >
         {renombrando && tienda && (
-          <div style={{ ...S.tarjeta, padding: 16, display: "flex", gap: 8 }}>
+          <div
+            style={{
+              ...S.tarjeta,
+              padding: 16,
+              display: "flex",
+              gap: 8,
+              animation: "dppop .2s var(--resorte)",
+            }}
+          >
             <input
               autoFocus
               value={nombreEdit}
@@ -204,7 +223,7 @@ export function Detalle({
                 minWidth: 0,
                 height: 54,
                 borderRadius: "var(--radio)",
-                border: "1.5px solid var(--borde)",
+                border: "none",
                 background: "var(--hundido)",
                 padding: "0 14px",
                 fontSize: 17,
@@ -212,15 +231,15 @@ export function Detalle({
             />
             <button
               onClick={guardarNombre}
-              className="pulsable-acento"
+              className="toque"
               disabled={!nombreEdit.trim() || nombreEdit.trim() === tienda.nombre}
               style={{
                 flex: "none",
                 width: 96,
                 height: 54,
-                borderRadius: "var(--radio)",
-                border: "1.5px solid var(--acento)",
-                color: "var(--acento-300)",
+                borderRadius: "var(--radio-pill)",
+                background: "var(--acento-solido)",
+                color: "var(--sobre-solido)",
                 fontSize: 16,
                 fontWeight: 600,
                 display: "flex",
@@ -243,12 +262,12 @@ export function Detalle({
         */}
         {aCobrar(deuda.monto) > 0 && (
           <button
-            className="pulsable"
+            className="toque"
             onClick={() => {
-              void registrarCobro(e.tiendaId, aCobrar(deuda.monto), {
-                fecha: e.fecha,
-                aceptarRedondeo: true,
-              }).then(() => avisoGuardado());
+              // Solo la deuda, fechada hoy, perdonando solo los céntimos que
+              // ninguna moneda cubre (ver `cobrarDeudas`). Con `registrarCobro`
+              // + redondeo se perdonaba de paso lo de hoy sin cobrar.
+              void cobrarDeudas(e.tiendaId, aCobrar(deuda.monto)).then(() => avisoGuardado());
             }}
             style={{
               background: "var(--acento-900)",
@@ -342,7 +361,16 @@ export function Detalle({
                   <button
                     aria-label="Quitar tanda"
                     onClick={() => cambiarTandas(e.tandas.filter((_, j) => j !== i))}
-                    style={{ color: "var(--texto-4)", display: "flex", padding: 4 }}
+                    className="toque"
+                    style={{
+                      color: "var(--texto-4)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      minWidth: 48,
+                      minHeight: 48,
+                      margin: "-12px -12px -12px 0",
+                    }}
                   >
                     <Trash2 size={18} />
                   </button>
@@ -364,7 +392,7 @@ export function Detalle({
                   minWidth: 0,
                   height: 52,
                   borderRadius: "var(--radio)",
-                  border: "1.5px solid var(--borde)",
+                  border: "none",
                   background: "var(--hundido)",
                   padding: "0 14px",
                   fontSize: 17,
@@ -372,14 +400,14 @@ export function Detalle({
               />
               <button
                 onClick={agregarTanda}
-                className="pulsable-acento"
+                className="toque"
                 style={{
                   flex: "none",
                   width: 92,
                   height: 52,
-                  borderRadius: "var(--radio)",
-                  border: "1.5px solid var(--acento)",
-                  color: "var(--acento-300)",
+                  borderRadius: "var(--radio-pill)",
+                  background: "var(--acento-solido)",
+                  color: "var(--sobre-solido)",
                   fontSize: 16,
                   fontWeight: 600,
                   display: "flex",
@@ -443,7 +471,7 @@ export function Detalle({
                   height: 44,
                   textAlign: "right",
                   borderRadius: "var(--radio-sm)",
-                  border: "1.5px solid var(--borde)",
+                  border: "none",
                   background: "var(--hundido)",
                   padding: "0 12px",
                   fontSize: 20,
@@ -508,9 +536,11 @@ export function Detalle({
             todavía no, y sin este botón la única forma de cobrarla era
             Cobranza, que junta todo lo del día en una sola cuenta.
           */}
-          {saldo > 0 && (
+          {/* En un día ya cerrado lo que falta ya no es de la entrega: pasó a
+              deuda de la tienda, y se cobra con el «Cobrar aquí» de arriba. */}
+          {saldo > 0 && !cerrada && (
             <button
-              className="pulsable-acento"
+              className="toque"
               onClick={() => {
                 void cobrarEntrega(entregaId, saldo).then(() => {
                   avisoGuardado();
@@ -520,10 +550,10 @@ export function Detalle({
                 marginTop: 14,
                 height: 54,
                 width: "100%",
-                borderRadius: "var(--radio)",
-                border: "1.5px solid var(--acento)",
-                background: "var(--acento-900)",
-                color: "var(--acento-200)",
+                borderRadius: "var(--radio-pill)",
+                background: "var(--acento-solido)",
+                boxShadow: "var(--sombra-sm)",
+                color: "var(--sobre-solido)",
                 fontSize: 16,
                 fontWeight: 600,
               }}
@@ -567,6 +597,7 @@ export function Detalle({
                   {deshaciendo === c.creada ? (
                     <>
                       <button
+                        className="toque"
                         onClick={() => {
                           void deshacerCobro(e.tiendaId, c.creada).then(() => {
                             setDeshaciendo(null);
@@ -576,9 +607,9 @@ export function Detalle({
                         style={{
                           minHeight: 44,
                           padding: "0 14px",
-                          borderRadius: "var(--radio-sm)",
-                          border: "1.5px solid var(--rojo)",
-                          color: "var(--rojo)",
+                          borderRadius: "var(--radio-pill)",
+                          background: "var(--rojo-solido)",
+                          color: "var(--sobre-solido)",
                           fontSize: 15,
                           fontWeight: 600,
                           flex: "none",
@@ -587,10 +618,12 @@ export function Detalle({
                         Sí, deshacer
                       </button>
                       <button
+                        className="toque"
                         onClick={() => setDeshaciendo(null)}
                         style={{
                           minHeight: 44,
                           padding: "0 12px",
+                          borderRadius: "var(--radio-pill)",
                           color: "var(--texto-3)",
                           fontSize: 15,
                           flex: "none",
@@ -602,12 +635,12 @@ export function Detalle({
                   ) : (
                     <button
                       onClick={() => setDeshaciendo(c.creada)}
-                      className="pulsable"
+                      className="toque"
                       style={{
                         minHeight: 44,
                         padding: "0 14px",
-                        borderRadius: "var(--radio-sm)",
-                        border: "1.5px solid var(--borde)",
+                        borderRadius: "var(--radio-pill)",
+                        background: "var(--hundido)",
                         color: "var(--texto-3)",
                         fontSize: 15,
                         flex: "none",
@@ -625,13 +658,22 @@ export function Detalle({
         <BotonPrincipal onClick={volver} alto={62}>Listo</BotonPrincipal>
 
         {borrando ? (
-          <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 4px" }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              padding: "0 4px",
+              animation: "dppop .2s var(--resorte)",
+            }}
+          >
             <div style={{ flex: 1, fontSize: 14, color: "var(--rojo)" }}>
               {e.totalCobrado > 0
                 ? `¿Borrar? Se pierde también ${money(e.totalCobrado)} ya cobrado.`
                 : "¿Borrar esta entrega? No se puede deshacer."}
             </div>
             <button
+              className="toque"
               onClick={() => {
                 void borrarEntrega(entregaId);
                 volver();
@@ -640,9 +682,9 @@ export function Detalle({
                 flex: "none",
                 height: 44,
                 padding: "0 16px",
-                borderRadius: "var(--radio)",
-                border: "1.5px solid var(--rojo)",
-                color: "var(--rojo)",
+                borderRadius: "var(--radio-pill)",
+                background: "var(--rojo-solido)",
+                color: "var(--sobre-solido)",
                 fontSize: 15,
                 fontWeight: 600,
               }}
@@ -652,8 +694,12 @@ export function Detalle({
           </div>
         ) : (
           <button
+            className="toque"
             onClick={() => setBorrando(true)}
             style={{
+              // Sin esto la columna con scroll lo aplastaba a ~19 px en una
+              // entrega larga (mismo fallo que BotonPrincipal, CLAUDE.md §7 bis).
+              flex: "none",
               height: 52,
               display: "flex",
               alignItems: "center",

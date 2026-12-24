@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { StatusBar, Style } from "@capacitor/status-bar";
 import { db } from "../db/db";
@@ -181,4 +181,25 @@ export function useReloj(): Date {
     return () => clearInterval(id);
   }, []);
   return ahora;
+}
+
+/**
+ * Para los botones que escriben en la base: un doble toque no puede hacer la
+ * acción dos veces. Con el teléfono en una mano y apurado, el segundo toque
+ * llegaba antes de que terminara de guardarse el primero, y un cobro parcial
+ * se registraba dos veces, un gasto se apuntaba doble, «Confirmar» creaba dos
+ * entregas. Mientras la acción está en curso, los toques siguientes se
+ * ignoran.
+ */
+export function useSinRepetir(): (accion: () => unknown) => void {
+  const enCurso = useRef(false);
+  return useCallback((accion: () => unknown) => {
+    if (enCurso.current) return;
+    enCurso.current = true;
+    void Promise.resolve()
+      .then(accion)
+      .finally(() => {
+        enCurso.current = false;
+      });
+  }, []);
 }

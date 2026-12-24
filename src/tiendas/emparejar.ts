@@ -245,6 +245,8 @@ export function emparejar(
 }
 
 /** Cuántas observaciones se guardan por señal. Suficiente para ~6 semanas. */
+/** Cuántas formas distintas de nombrar a una tienda se recuerdan. */
+export const MAX_ALIAS = 12;
 const MEMORIA = 40;
 
 /**
@@ -261,9 +263,17 @@ export function aprender(t: Tienda, ctx: Contexto, dictado?: string): Tienda {
 
   // Si la nombró de una forma que no teníamos, se guarda como alias: la
   // próxima vez el parecido no tendrá que trabajar tanto.
-  const alias = [...t.alias];
+  //
+  // Con tope y «lo usado se queda»: un alias que se vuelve a oír pasa al
+  // final, y al llegar al tope se van los que hace más que no se oyen. Sin
+  // esto la lista crecía para siempre —cada dictado mal oído sumaba uno—, el
+  // emparejador comparaba contra todos en cada dictado, y un alias
+  // equivocado que se coló una vez seguía atrayendo a esa tienda de por vida.
   const norm = dictado ? normalizar(dictado) : "";
-  if (norm && norm !== t.nombreNorm && !alias.includes(norm)) alias.push(norm);
+  let alias = t.alias;
+  if (norm && norm !== t.nombreNorm) {
+    alias = [...t.alias.filter((a) => a !== norm), norm].slice(-MAX_ALIAS);
+  }
 
   return {
     ...t,

@@ -183,4 +183,39 @@ export const CAMBIOS: Cambio[] = [
     texto:
       "Corregido: cuando había dos clientes con nombre parecido, la tarjeta te preguntaba «¿cuál es?» pero el cuadro de texto ya traía puesto el nombre de uno de los dos — no lo que tú dijiste. Si tocabas «Crear» sin fijarte, podía salir un cliente nuevo con el nombre equivocado. Ahora el cuadro arranca con lo que de verdad dijiste.",
   },
+  {
+    fecha: "2026-10-19",
+    texto:
+      "Nueva pantalla: Polleros. Para cuando le compras pollo a otro repartidor porque te faltó mercadería, o le vendes lo que te sobró. Lo que compras entra al stock del día y lo que vendes sale, igual que una entrega, y cada uno lleva su propia cuenta de cuánto le debes o te debe — se abre desde el Menú.",
+  },
+  {
+    fecha: "2026-10-19",
+    texto:
+      "La app se vistió de nuevo: la misma crema de siempre, pero con el aire de iOS — tarjetas con sombra suave en vez de bordes, botones redondeados de punta a punta, interruptores y controles deslizantes nuevos, y animaciones con un poco de rebote al abrir una tarjeta. Es solo vestuario: nada de lo que ya sabías usar cambió de sitio ni de función.",
+  },
+  {
+    fecha: "2026-10-19",
+    texto:
+      "Arreglado: en teléfonos angostos algunas letras se montaban o se salían de la pantalla — el encabezado de Hoy (piernas, pechos y tiendas quedaban cortados), el formulario de Polleros y algunos montos que se partían en dos líneas. Y el modo oscuro ahora es cálido, color café, de la misma familia que la crema, con botones que se leen mejor.",
+  },
+  {
+    fecha: "2026-10-19",
+    texto:
+      "Arreglado: «Deberías tener en la caja» ahora cuenta todo lo que entró y salió ese día — también lo que te pagaron de deudas viejas y la plata de los polleros —, con el desglose renglón por renglón. Antes salía de menos y parecía que no cuadraba. También se corrigió que cobrar una deuda vieja desde el detalle de una entrega podía dar por pagado, sin querer, lo que te debían de hoy.",
+  },
+  {
+    fecha: "2026-12-24",
+    texto:
+      "Ahora se guarda el audio de cada dictado (en Documentos › DonPio › Audios, desde Android 13) junto con lo que la app entendió y lo que tuviste que corregir. En Ajustes → Audios del dictado ves cuántas veces acierta y qué le corriges más, y puedes sacar todo a un archivo para estudiarlo y mejorar el dictado.",
+  },
+  {
+    fecha: "2026-12-24",
+    texto:
+      "Tus datos están más seguros: se hace una copia sola cada día en Documentos › DonPio › Respaldos (quedan las de la última semana), y el respaldo ahora también lleva Polleros. Restaurar un respaldo viejo ya no reabre días cerrados ni revive deudas que ya cobraste.",
+  },
+  {
+    fecha: "2026-12-24",
+    texto:
+      "Arreglado: una entrega sin precio desaparecía al cerrar el día y no se cobraba nunca; ahora te sale arriba en Cobranza para ponerle el total. Un doble toque ya no registra un cobro o un gasto dos veces, y borrar un gasto o un movimiento de pollero pide confirmar. Además la app abre bastante más rápido cuando ya tiene meses de datos.",
+  },
 ];

@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Trash2 } from "lucide-react";
 import { db } from "../db/db";
 import { aCentimos, money } from "../lib/dinero";
 import { diaCorto, type DiaISO } from "../lib/fecha";
 import { avisoGuardado } from "../lib/aviso";
-import { Cabecera, S, Vacio } from "../ui/base";
+import { useSinRepetir } from "../lib/ganchos";
+import { BorrarConConfirmacion, Cabecera, S, Vacio } from "../ui/base";
 
 /**
  * Los gastos del día: almuerzo, gasolina, un antojo.
@@ -28,9 +28,11 @@ export function Gastos({ fecha, volver }: { fecha: DiaISO; volver: () => void })
   const valor = Number(monto.replace(",", "."));
   const listo = Number.isFinite(valor) && valor > 0;
 
+  const unaVez = useSinRepetir();
   const agregar = () => {
     if (!listo) return;
-    void db.gastos
+    unaVez(() =>
+      db.gastos
       .add({
         fecha,
         concepto: concepto.trim() || "Gasto",
@@ -41,7 +43,8 @@ export function Gastos({ fecha, volver }: { fecha: DiaISO; volver: () => void })
         avisoGuardado();
         setConcepto("");
         setMonto("");
-      });
+      }),
+    );
   };
 
   return (
@@ -68,7 +71,7 @@ export function Gastos({ fecha, volver }: { fecha: DiaISO; volver: () => void })
               width: "100%",
               height: 54,
               borderRadius: "var(--radio)",
-              border: "1.5px solid var(--borde)",
+              border: "none",
               background: "var(--hundido)",
               padding: "0 14px",
               fontSize: 17,
@@ -87,7 +90,7 @@ export function Gastos({ fecha, volver }: { fecha: DiaISO; volver: () => void })
                 minWidth: 0,
                 height: 54,
                 borderRadius: "var(--radio)",
-                border: "1.5px solid var(--borde)",
+                border: "none",
                 background: "var(--hundido)",
                 padding: "0 14px",
                 fontSize: 18,
@@ -95,15 +98,15 @@ export function Gastos({ fecha, volver }: { fecha: DiaISO; volver: () => void })
             />
             <button
               onClick={agregar}
-              className="pulsable-acento"
+              className="toque"
               disabled={!listo}
               style={{
                 flex: "none",
                 width: 96,
                 height: 54,
-                borderRadius: "var(--radio)",
-                border: "1.5px solid var(--acento)",
-                color: "var(--acento-300)",
+                borderRadius: "var(--radio-pill)",
+                background: "var(--acento-solido)",
+                color: "var(--sobre-solido)",
                 fontSize: 16,
                 fontWeight: 600,
                 display: "flex",
@@ -147,13 +150,10 @@ export function Gastos({ fecha, volver }: { fecha: DiaISO; volver: () => void })
                 <span style={{ fontSize: 17, fontWeight: 600, flex: "none" }}>
                   {money(g.monto)}
                 </span>
-                <button
-                  aria-label={`Borrar ${g.concepto}`}
-                  onClick={() => void db.gastos.delete(g.id!)}
-                  style={{ color: "var(--texto-4)", display: "flex", padding: 6, flex: "none" }}
-                >
-                  <Trash2 size={18} />
-                </button>
+                <BorrarConConfirmacion
+                  etiqueta={`Borrar el gasto ${g.concepto}`}
+                  onBorrar={() => void db.gastos.delete(g.id!).then(() => avisoGuardado())}
+                />
               </div>
             ))}
           </div>

@@ -2,6 +2,7 @@ import { db, type Jornada } from "./db";
 import { diaSemana, hoyISO, type DiaISO } from "../lib/fecha";
 import { aCobrar, type Centimos } from "../lib/dinero";
 import { estadoDe } from "../dominio/calculo";
+import { resumenPollerosDe } from "./polleros";
 
 /** Hora de cierre por defecto. Se cambia desde Ajustes. */
 export const HORA_CIERRE_DEFECTO = "19:30";
@@ -98,7 +99,36 @@ export interface ResumenDia {
    * cada uno dejó un pecho sin dueño todavía.
    */
   pechosLibres: number;
+  /** Comprado hoy a otros repartidores — ya está sumado dentro de "restante". */
+  compraPollos: number;
+  compraPiernas: number;
+  compraPechos: number;
+  /** Vendido hoy a otros repartidores — ya está restado dentro de "restante". */
+  ventaPollos: number;
+  ventaPiernas: number;
+  ventaPechos: number;
+  /** Lo pagado hoy por comprarle a un pollero: sale de la caja igual que un gasto. */
+  pagadoPolleros: Centimos;
+  /** Lo cobrado hoy por venderle a un pollero: entra a la caja igual que un cobro. */
+  cobradoPolleros: Centimos;
+  /** Lo cobrado por las entregas de este día — sin deudas viejas ni polleros. */
   cobrado: Centimos;
+  /** Lo cobrado este día por deudas de días anteriores (pagos `deudaAnterior`). */
+  cobradoDeuda: Centimos;
+  /**
+   * La plata que debería haber en el bolsillo al final de este día: todo lo
+   * que entró (entregas de hoy, deudas viejas cobradas hoy, ventas a
+   * polleros) menos todo lo que salió (gastos, compras a polleros pagadas).
+   *
+   * Antes el Cierre enseñaba `cobrado - gastos` y nada más: lo que le pagaban
+   * de vuelta por deudas viejas —el pan de cada día en Cobranza— y el dinero
+   * de los polleros no entraban, así que la app le decía tener menos de lo
+   * que de verdad contaba y el cuadre «no cuadraba» sin que nadie hubiera
+   * perdido nada. Se lee de los pagos **fechados** (`pagos.fecha`,
+   * `pagosPollero.fecha`), no de campos acumulados: un abono de hoy a una
+   * deuda de la semana pasada cuenta hoy, que es cuando la plata entró.
+   */
+  caja: Centimos;
   /** Lo del día que falta, **sin** las deudas viejas. */
   porCobrarDelDia: Centimos;
   descuentos: Centimos;
@@ -109,11 +139,18 @@ export interface ResumenDia {
 }
 
 export async function resumenDe(fecha: DiaISO): Promise<ResumenDia> {
-  const [jornada, entregas, gastos] = await Promise.all([
+  const [jornada, entregas, gastos, polleros, pagos] = await Promise.all([
     leerJornada(fecha),
     db.entregas.where("fecha").equals(fecha).toArray(),
     db.gastos.where("fecha").equals(fecha).toArray(),
+    resumenPollerosDe(fecha),
+    db.pagos.where("fecha").equals(fecha).toArray(),
   ]);
+  const cobrado = entregas.reduce((a, e) => a + e.totalCobrado, 0);
+  const cobradoDeuda = pagos
+    .filter((p) => p.tipo === "deudaAnterior")
+    .reduce((a, p) => a + p.monto, 0);
+  const totalGastos = gastos.reduce((a, g) => a + g.monto, 0);
 
   const repartidoPollos = entregas.reduce((a, e) => a + e.pollos, 0);
   const repartidoPiernas = entregas.reduce((a, e) => a + e.piernas, 0);
@@ -134,10 +171,27 @@ export async function resumenDe(fecha: DiaISO): Promise<ResumenDia> {
    * Si aun así entrega más piernas de las que tiene sueltas, esas de más
    * solo pudieron salir de partir pollos enteros por la pierna: cada una
    * gasta un pollo más y deja un pecho suelto, todavía sin vender.
+   *
+   * Comprarle a un pollero (db/polleros.ts) engorda el stock exactamente
+   * como si hubiera salido con eso de más por la mañana; vendérselo lo
+   * adelgaza exactamente como si lo hubiera repartido. Por eso entran a la
+   * misma cuenta — `stockXEf`/`repartidoXTotal` — **antes** de que corra la
+   * matemática de arriba, y esa matemática no tiene que saber que existen.
+   * Los `repartidoX` que devuelve esta función se quedan significando **solo**
+   * entregas a clientes — es lo que ya leen Hoy («Has repartido») e
+   * informes.ts, y mezclar ahí una venta al por mayor a un colega los haría
+   * mentir sobre cuántas entregas hubo.
    */
-  const pechosDeRotura = Math.max(0, repartidoPechos - jornada.stockPechos);
-  const piernasDisponibles = jornada.stockPiernas + pechosDeRotura;
-  const roturasPorPierna = Math.max(0, repartidoPiernas - piernasDisponibles);
+  const stockPollosEf = jornada.stockPollos + polleros.compraPollos;
+  const stockPiernasEf = jornada.stockPiernas + polleros.compraPiernas;
+  const stockPechosEf = jornada.stockPechos + polleros.compraPechos;
+  const repartidoPollosTotal = repartidoPollos + polleros.ventaPollos;
+  const repartidoPiernasTotal = repartidoPiernas + polleros.ventaPiernas;
+  const repartidoPechosTotal = repartidoPechos + polleros.ventaPechos;
+
+  const pechosDeRotura = Math.max(0, repartidoPechosTotal - stockPechosEf);
+  const piernasDisponibles = stockPiernasEf + pechosDeRotura;
+  const roturasPorPierna = Math.max(0, repartidoPiernasTotal - piernasDisponibles);
 
   return {
     stockPollos: jornada.stockPollos,
@@ -146,11 +200,21 @@ export async function resumenDe(fecha: DiaISO): Promise<ResumenDia> {
     repartidoPollos,
     repartidoPiernas,
     repartidoPechos,
-    restantePollos: jornada.stockPollos - repartidoPollos - pechosDeRotura - roturasPorPierna,
-    restantePiernas: Math.max(0, piernasDisponibles - repartidoPiernas),
+    restantePollos: stockPollosEf - repartidoPollosTotal - pechosDeRotura - roturasPorPierna,
+    restantePiernas: Math.max(0, piernasDisponibles - repartidoPiernasTotal),
     piernasDisponibles,
-    pechosLibres: Math.max(0, jornada.stockPechos - repartidoPechos) + roturasPorPierna,
-    cobrado: entregas.reduce((a, e) => a + e.totalCobrado, 0),
+    pechosLibres: Math.max(0, stockPechosEf - repartidoPechosTotal) + roturasPorPierna,
+    compraPollos: polleros.compraPollos,
+    compraPiernas: polleros.compraPiernas,
+    compraPechos: polleros.compraPechos,
+    ventaPollos: polleros.ventaPollos,
+    ventaPiernas: polleros.ventaPiernas,
+    ventaPechos: polleros.ventaPechos,
+    pagadoPolleros: polleros.pagadoHoy,
+    cobradoPolleros: polleros.cobradoHoy,
+    cobrado,
+    cobradoDeuda,
+    caja: cobrado + cobradoDeuda + polleros.cobradoHoy - polleros.pagadoHoy - totalGastos,
     // Solo mientras el día está abierto. Al cerrarlo, lo que faltaba se
     // convirtió en deuda de la tienda; seguir contándolo aquí lo sumaría dos
     // veces y le enseñaría un «por cobrar» inflado.
@@ -162,7 +226,7 @@ export async function resumenDe(fecha: DiaISO): Promise<ResumenDia> {
             0,
           ),
     descuentos: entregas.reduce((a, e) => a + e.descuentoRedondeo, 0),
-    gastos: gastos.reduce((a, g) => a + g.monto, 0),
+    gastos: totalGastos,
     tiendas: new Set(entregas.map((e) => e.tiendaId)).size,
     entregas: entregas.length,
   };
@@ -244,16 +308,18 @@ export async function cerrarDia(
  * No toca el día de hoy: ese lo cierra él cuando cuadra la caja.
  */
 export async function cerrarDiasPasados(hoy: DiaISO = hoyISO()): Promise<number> {
-  const [jornadas, entregas] = await Promise.all([
+  // Solo las fechas, por índice: corre cada vez que se abre la app, y leer
+  // todas las entregas de la historia para eso era lo más caro del arranque.
+  const [jornadas, fechasConEntregas] = await Promise.all([
     db.jornadas.toArray(),
-    db.entregas.toArray(),
+    db.entregas.where("fecha").below(hoy).uniqueKeys(),
   ]);
 
   const pendientes = new Set<DiaISO>();
   for (const j of jornadas) if (j.fecha < hoy && j.estado === "abierta") pendientes.add(j.fecha);
   // Días con entregas pero sin jornada: también hay que cerrarlos.
   const cerradas = new Set(jornadas.filter((j) => j.estado === "cerrada").map((j) => j.fecha));
-  for (const e of entregas) if (e.fecha < hoy && !cerradas.has(e.fecha)) pendientes.add(e.fecha);
+  for (const f of fechasConEntregas as DiaISO[]) if (!cerradas.has(f)) pendientes.add(f);
 
   for (const fecha of pendientes) {
     // Sin caja contada: no la contó, y apuntar un número inventado sería peor.
@@ -275,7 +341,7 @@ export async function cerrarDiasPasados(hoy: DiaISO = hoyISO()): Promise<number>
  * esas se dejan en paz.
  */
 export async function limpiarMigajas(): Promise<number> {
-  const abiertas = (await db.deudas.toArray()).filter((d) => !d.cerrada);
+  const abiertas = await db.deudas.where("cerrada").equals(0).toArray();
 
   const porTienda = new Map<number, typeof abiertas>();
   for (const d of abiertas) {
