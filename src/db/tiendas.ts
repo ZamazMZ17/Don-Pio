@@ -209,10 +209,9 @@ export async function deudaDetalle(
 
 /** Las deudas de todas las tiendas de una sola pasada, para las listas. */
 export async function deudasPorTienda(): Promise<Map<number, Centimos>> {
-  const deudas = await db.deudas.toArray();
+  const deudas = await db.deudas.where("cerrada").equals(0).toArray();
   const m = new Map<number, Centimos>();
   for (const d of deudas) {
-    if (d.cerrada) continue;
     m.set(d.tiendaId, (m.get(d.tiendaId) ?? 0) + (d.monto - d.saldado));
   }
   return m;

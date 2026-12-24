@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { LayoutList, MoreHorizontal, Store, Undo2 } from "lucide-react";
 
@@ -49,17 +49,9 @@ import { intencionVacia, type Intencion } from "./voz/intencion";
 import { Hoy } from "./pantallas/Hoy";
 import { Detalle } from "./pantallas/Detalle";
 import { Cobranza } from "./pantallas/Cobranza";
-import { Cierre } from "./pantallas/Cierre";
 import { Stock, type StockInicial } from "./pantallas/Stock";
 import { Tiendas } from "./pantallas/Tiendas";
-import { Historial } from "./pantallas/Historial";
-import { Dia } from "./pantallas/Dia";
-import { Ajustes } from "./pantallas/Ajustes";
 import { Menu } from "./pantallas/Menu";
-import { FichaTienda } from "./pantallas/FichaTienda";
-import { Tutorial } from "./pantallas/Tutorial";
-import { Gastos } from "./pantallas/Gastos";
-import { Polleros } from "./pantallas/Polleros";
 import {
   BotonMas,
   BotonMic,
@@ -69,8 +61,23 @@ import {
   type Propuesta,
 } from "./ui/Dictado";
 import { HojaNovedades, useNovedades } from "./ui/Novedades";
-import { Tour } from "./ui/Tour";
 import { atrasDesde, type OrigenDetalle, type OrigenFicha, type Pantalla } from "./lib/navegacion";
+
+/*
+ * Las pantallas de uso ocasional se cargan la primera vez que se abren, no
+ * al arrancar: el arranque solo interpreta lo de todos los días (Hoy,
+ * Cobranza, Detalle, Tiendas). Siguen dentro del APK, así que abrirlas no
+ * necesita señal.
+ */
+const Cierre = lazy(() => import("./pantallas/Cierre").then((m) => ({ default: m.Cierre })));
+const Historial = lazy(() => import("./pantallas/Historial").then((m) => ({ default: m.Historial })));
+const Dia = lazy(() => import("./pantallas/Dia").then((m) => ({ default: m.Dia })));
+const Ajustes = lazy(() => import("./pantallas/Ajustes").then((m) => ({ default: m.Ajustes })));
+const FichaTienda = lazy(() => import("./pantallas/FichaTienda").then((m) => ({ default: m.FichaTienda })));
+const Tutorial = lazy(() => import("./pantallas/Tutorial").then((m) => ({ default: m.Tutorial })));
+const Gastos = lazy(() => import("./pantallas/Gastos").then((m) => ({ default: m.Gastos })));
+const Polleros = lazy(() => import("./pantallas/Polleros").then((m) => ({ default: m.Polleros })));
+const Tour = lazy(() => import("./ui/Tour").then((m) => ({ default: m.Tour })));
 
 export default function App() {
   const [pantalla, setPantalla] = useState<Pantalla>("hoy");
@@ -145,8 +152,11 @@ export default function App() {
     // vieja por debajo de la moneda, y así se limpia en la misma pasada.
     // La copia automática va después de cerrar los días atrasados: así la del
     // día ya trae sus deudas.
+    // y espera a que la app esté quieta: con un año de datos son ~8 MB de
+    // texto, y armarlo al abrir competía con la primera pantalla.
     void cerrarDiasPasados(fecha)
       .then(() => limpiarMigajas())
+      .then(() => new Promise((r) => setTimeout(r, 20_000)))
       .then(() => respaldoAutomatico());
     void limpiarAudiosViejos();
   }, [fecha]);
@@ -654,6 +664,7 @@ export default function App() {
       }}
     >
 
+      <Suspense fallback={null}>
       {pantalla === "hoy" && (
         <Hoy
           fecha={fecha}
@@ -749,6 +760,7 @@ export default function App() {
         <Tutorial volver={salir} empezarTour={() => setTourAbierto(true)} />
       )}
       {pantalla === "menu" && <Menu ir={ir} />}
+      </Suspense>
 
       {/* Capa de voz: micrófono, escucha y confirmación */}
       {conPestanas && (
@@ -864,7 +876,9 @@ export default function App() {
         oscurecido y parecería que se pueden tocar.
       */}
       {tourAbierto && (
-        <Tour pantalla={pantalla} irA={ir} cerrar={() => setTourAbierto(false)} />
+        <Suspense fallback={null}>
+          <Tour pantalla={pantalla} irA={ir} cerrar={() => setTourAbierto(false)} />
+        </Suspense>
       )}
     </div>
   );

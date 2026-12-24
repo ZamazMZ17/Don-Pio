@@ -308,16 +308,18 @@ export async function cerrarDia(
  * No toca el día de hoy: ese lo cierra él cuando cuadra la caja.
  */
 export async function cerrarDiasPasados(hoy: DiaISO = hoyISO()): Promise<number> {
-  const [jornadas, entregas] = await Promise.all([
+  // Solo las fechas, por índice: corre cada vez que se abre la app, y leer
+  // todas las entregas de la historia para eso era lo más caro del arranque.
+  const [jornadas, fechasConEntregas] = await Promise.all([
     db.jornadas.toArray(),
-    db.entregas.toArray(),
+    db.entregas.where("fecha").below(hoy).uniqueKeys(),
   ]);
 
   const pendientes = new Set<DiaISO>();
   for (const j of jornadas) if (j.fecha < hoy && j.estado === "abierta") pendientes.add(j.fecha);
   // Días con entregas pero sin jornada: también hay que cerrarlos.
   const cerradas = new Set(jornadas.filter((j) => j.estado === "cerrada").map((j) => j.fecha));
-  for (const e of entregas) if (e.fecha < hoy && !cerradas.has(e.fecha)) pendientes.add(e.fecha);
+  for (const f of fechasConEntregas as DiaISO[]) if (!cerradas.has(f)) pendientes.add(f);
 
   for (const fecha of pendientes) {
     // Sin caja contada: no la contó, y apuntar un número inventado sería peor.
@@ -339,7 +341,7 @@ export async function cerrarDiasPasados(hoy: DiaISO = hoyISO()): Promise<number>
  * esas se dejan en paz.
  */
 export async function limpiarMigajas(): Promise<number> {
-  const abiertas = (await db.deudas.toArray()).filter((d) => !d.cerrada);
+  const abiertas = await db.deudas.where("cerrada").equals(0).toArray();
 
   const porTienda = new Map<number, typeof abiertas>();
   for (const d of abiertas) {

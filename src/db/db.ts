@@ -386,6 +386,24 @@ class BaseDonPio extends Dexie {
       movimientosPollero: "++id, fecha, polleroId, tipo",
       pagosPollero: "++id, polleroId, movimientoId, fecha",
     });
+
+    /*
+     * Las listas de deudas abiertas ahora se leen por el índice `cerrada`
+     * (antes recorrían todas las deudas de la historia en cada pantalla). Un
+     * índice solo encuentra lo que se guardó como 0 o 1: esta migración deja
+     * cualquier otro valor —un `true`/`false` de un respaldo tocado a mano—
+     * como 0/1, para que ninguna deuda abierta quede fuera de la cuenta.
+     */
+    this.version(8)
+      .stores({})
+      .upgrade((tx) =>
+        tx
+          .table<Deuda>("deudas")
+          .toCollection()
+          .modify((d) => {
+            d.cerrada = d.cerrada ? 1 : 0;
+          }),
+      );
   }
 }
 

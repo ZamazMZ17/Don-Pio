@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { tiendaNueva, type Tienda } from "../db/db";
-import { aprender, emparejar, mediana, type Contexto } from "./emparejar";
+import { aprender, emparejar, MAX_ALIAS, mediana, type Contexto } from "./emparejar";
 import { normalizar, parecido } from "./normalizar";
 
 /** Una tienda de prueba con las señales ya pobladas. */
@@ -263,5 +263,20 @@ describe("aprender", () => {
     expect(t.minutos).toHaveLength(40);
     for (let i = 0; i < 40; i++) t = aprender(t, ctx(600, 8));
     expect(t.ordenRuta).toBe(8);
+  });
+});
+
+describe("los alias que aprende", () => {
+  it("tienen tope, y el que se vuelve a oír no se olvida", () => {
+    let t: Tienda = { ...tiendaNueva("Ayde", "ayde"), id: 1 };
+    t = aprender(t, { minuto: 400, posicion: 1 }, "aire");
+    for (let i = 0; i < MAX_ALIAS + 5; i++) {
+      t = aprender(t, { minuto: 400, posicion: 1 }, `oido raro ${i}`);
+      // «aire» es como de verdad la nombra: sale una y otra vez.
+      if (i % 3 === 0) t = aprender(t, { minuto: 400, posicion: 1 }, "aire");
+    }
+    expect(t.alias.length).toBe(MAX_ALIAS);
+    expect(t.alias).toContain("aire");
+    expect(t.alias).not.toContain("oido raro 0");
   });
 });

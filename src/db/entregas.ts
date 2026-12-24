@@ -491,7 +491,9 @@ export async function cuentasPendientes(
 ): Promise<CuentaTienda[]> {
   const [entregas, deudas, tiendas, jornada, pagos] = await Promise.all([
     db.entregas.where("fecha").equals(fecha).toArray(),
-    db.deudas.toArray(),
+    // Solo las abiertas, por índice: recorrer todas las de la historia costaba
+    // más de 100 ms con un año de datos en un teléfono modesto.
+    db.deudas.where("cerrada").equals(0).toArray(),
     db.tiendas.toArray(),
     db.jornadas.get(fecha),
     db.pagos.where("fecha").equals(fecha).toArray(),
@@ -581,7 +583,9 @@ export async function entregasSinPrecio(
 export async function cuentasDelDia(fecha: DiaISO = hoyISO()): Promise<CuentaTienda[]> {
   const [entregas, deudas, tiendas, jornada, pagos] = await Promise.all([
     db.entregas.where("fecha").equals(fecha).toArray(),
-    db.deudas.toArray(),
+    // Solo las abiertas, por índice: recorrer todas las de la historia costaba
+    // más de 100 ms con un año de datos en un teléfono modesto.
+    db.deudas.where("cerrada").equals(0).toArray(),
     db.tiendas.toArray(),
     db.jornadas.get(fecha),
     db.pagos.where("fecha").equals(fecha).toArray(),
