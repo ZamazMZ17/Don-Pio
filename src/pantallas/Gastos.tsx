@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Trash2 } from "lucide-react";
 import { db } from "../db/db";
 import { aCentimos, money } from "../lib/dinero";
 import { diaCorto, type DiaISO } from "../lib/fecha";
 import { avisoGuardado } from "../lib/aviso";
 import { useSinRepetir } from "../lib/ganchos";
-import { Cabecera, S, Vacio } from "../ui/base";
+import { BorrarConConfirmacion, Cabecera, S, Vacio } from "../ui/base";
 
 /**
  * Los gastos del día: almuerzo, gasolina, un antojo.
@@ -151,13 +150,10 @@ export function Gastos({ fecha, volver }: { fecha: DiaISO; volver: () => void })
                 <span style={{ fontSize: 17, fontWeight: 600, flex: "none" }}>
                   {money(g.monto)}
                 </span>
-                <button
-                  aria-label={`Borrar ${g.concepto}`}
-                  onClick={() => void db.gastos.delete(g.id!)}
-                  style={{ color: "var(--texto-4)", display: "flex", padding: 6, flex: "none" }}
-                >
-                  <Trash2 size={18} />
-                </button>
+                <BorrarConConfirmacion
+                  etiqueta={`Borrar el gasto ${g.concepto}`}
+                  onBorrar={() => void db.gastos.delete(g.id!).then(() => avisoGuardado())}
+                />
               </div>
             ))}
           </div>

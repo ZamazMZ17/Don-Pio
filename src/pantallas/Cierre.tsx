@@ -387,6 +387,7 @@ export function Cierre({ fecha, volver }: { fecha: DiaISO; volver: () => void })
                 color: "var(--texto-3)",
                 fontSize: 16,
                 width: "100%",
+                textAlign: "center",
               }}
             >
               Todavía no

@@ -1,5 +1,5 @@
-import { Children, type CSSProperties, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Children, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
 
 /**
  * Las piezas que se repiten en todas las pantallas. Los tamaños salen tal cual
@@ -515,7 +515,9 @@ export function Segmentado<T extends string>({
         padding: 3,
         background: "var(--hundido)",
         borderRadius: "var(--radio)",
-        height: 44,
+        // 52 de alto (opciones de 46): a 44 cada opción medía 38 px y se
+        // fallaba con el dedo — el mínimo de §4 es 52 para lo que se toca.
+        height: 52,
       }}
     >
       {opciones.map((o) => {
@@ -622,5 +624,81 @@ export function Insignia({ texto, color }: { texto: string; color: string }) {
     >
       {texto}
     </span>
+  );
+}
+
+/**
+ * Borrar algo que mueve plata (un gasto, un movimiento de pollero) en dos
+ * toques. Antes eran una papelera de 15–30 px que borraba al primer toque,
+ * sin preguntar: un roce con el pulgar y desaparecía un gasto de la caja. El
+ * primer toque arma la confirmación —que se desarma sola a los 8 s, igual que
+ * la de borrar una entrega— y el segundo borra. Zona táctil de 52 px.
+ */
+export function BorrarConConfirmacion({
+  etiqueta,
+  texto,
+  onBorrar,
+}: {
+  /** Para lectores de pantalla: «Borrar el gasto Gasolina». */
+  etiqueta: string;
+  /** Texto junto a la papelera; sin él, solo el ícono. */
+  texto?: string;
+  onBorrar: () => void;
+}) {
+  const [armado, setArmado] = useState(false);
+  useEffect(() => {
+    if (!armado) return;
+    const id = setTimeout(() => setArmado(false), 8000);
+    return () => clearTimeout(id);
+  }, [armado]);
+
+  if (armado) {
+    return (
+      <button
+        className="toque"
+        onClick={() => {
+          setArmado(false);
+          onBorrar();
+        }}
+        style={{
+          flex: "none",
+          minHeight: 44,
+          padding: "0 16px",
+          borderRadius: "var(--radio-pill)",
+          background: "var(--rojo-solido)",
+          color: "var(--sobre-solido)",
+          fontSize: 14,
+          fontWeight: 700,
+          whiteSpace: "nowrap",
+          animation: "dppop .18s var(--resorte)",
+        }}
+      >
+        Sí, borrar
+      </button>
+    );
+  }
+  return (
+    <button
+      aria-label={etiqueta}
+      className="toque"
+      onClick={() => setArmado(true)}
+      style={{
+        flex: "none",
+        minWidth: 52,
+        minHeight: 52,
+        // El área crece hacia fuera sin engordar la fila (§4).
+        margin: "-8px -12px",
+        padding: "0 12px",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 6,
+        color: "var(--texto-4)",
+        fontSize: 14,
+      }}
+    >
+      <Trash2 size={18} style={{ flexShrink: 0 }} />
+      {texto}
+    </button>
   );
 }

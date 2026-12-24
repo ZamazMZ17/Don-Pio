@@ -16,7 +16,7 @@ import { aCentimos, money } from "../lib/dinero";
 import { diaCorto, hoyISO } from "../lib/fecha";
 import { avisoAtencion, avisoGuardado } from "../lib/aviso";
 import { useSinRepetir } from "../lib/ganchos";
-import { Cabecera, Insignia, S, Segmentado, Vacio } from "../ui/base";
+import { BorrarConConfirmacion, Cabecera, Insignia, S, Segmentado, Vacio } from "../ui/base";
 
 /**
  * Compras y ventas con otros repartidores — no con clientes.
@@ -171,14 +171,14 @@ export function Polleros({ volver }: { volver: () => void }) {
           const expandido = abierto === p.id;
 
           return (
-            <div key={p.id} style={{ ...S.tarjeta, padding: "14px 16px" }}>
+            <div key={p.id} style={{ ...S.tarjeta, padding: "0 16px 14px" }}>
               <button
                 onClick={() => {
                   setAbierto(expandido ? null : p.id!);
                   setBorrando(null);
                   setAvisoNoBorra(null);
                 }}
-                style={{ width: "100%" }}
+                style={{ width: "100%", padding: "14px 0 0", minHeight: 52 }}
               >
                 <div
                   style={{
@@ -469,12 +469,12 @@ function FilaMovimiento({ movimiento: m }: { movimiento: MovimientoPollero }) {
                 onClick={() => setAbonando(true)}
                 className="toque"
                 style={{
-                  height: 36,
-                  padding: "0 14px",
+                  minHeight: 44,
+                  padding: "0 18px",
                   borderRadius: "var(--radio-pill)",
                   background: "var(--acento-900)",
                   color: "var(--acento-300)",
-                  fontSize: 13,
+                  fontSize: 14,
                   fontWeight: 700,
                 }}
               >
@@ -485,20 +485,13 @@ function FilaMovimiento({ movimiento: m }: { movimiento: MovimientoPollero }) {
         </div>
       )}
 
-      <button
-        onClick={() => void borrarMovimientoPollero(m.id!).then(() => avisoGuardado())}
-        aria-label="Borrar movimiento"
-        style={{
-          marginTop: 8,
-          color: "var(--texto-5)",
-          fontSize: 12,
-          display: "flex",
-          alignItems: "center",
-          gap: 5,
-        }}
-      >
-        <Trash2 size={13} /> Borrar
-      </button>
+      <div style={{ marginTop: 8, display: "flex" }}>
+        <BorrarConConfirmacion
+          etiqueta="Borrar movimiento"
+          texto="Borrar"
+          onBorrar={() => void borrarMovimientoPollero(m.id!).then(() => avisoGuardado())}
+        />
+      </div>
     </div>
   );
 }

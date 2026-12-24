@@ -153,6 +153,9 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
             placeholder="Buscar una tienda"
             style={{
               flex: 1,
+              // Todo el alto del recuadro: antes solo respondía una franja de
+              // ~22 px en medio y el dedo caía fuera.
+              alignSelf: "stretch",
               background: "none",
               border: "none",
               outline: "none",
@@ -275,7 +278,7 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
           const abierta = editando === t.id;
 
           return (
-            <div key={t.id} style={{ ...S.tarjeta, borderRadius: 12, padding: "14px 16px" }}>
+            <div key={t.id} style={{ ...S.tarjeta, borderRadius: 12, padding: "0 16px 14px" }}>
               <button
                 onClick={() => {
                   setEditando(abierta ? null : t.id!);
@@ -284,7 +287,9 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
                   setBorrando(null);
                   setNoSePudo(null);
                 }}
-                style={{ width: "100%" }}
+                // Toda la cabecera de la tarjeta responde, no solo el texto:
+                // el relleno de arriba pasa al botón.
+                style={{ width: "100%", padding: "14px 0 0", minHeight: 52 }}
               >
                 <div
                   style={{

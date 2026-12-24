@@ -361,7 +361,16 @@ export function Detalle({
                   <button
                     aria-label="Quitar tanda"
                     onClick={() => cambiarTandas(e.tandas.filter((_, j) => j !== i))}
-                    style={{ color: "var(--texto-4)", display: "flex", padding: 4 }}
+                    className="toque"
+                    style={{
+                      color: "var(--texto-4)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      minWidth: 48,
+                      minHeight: 48,
+                      margin: "-12px -12px -12px 0",
+                    }}
                   >
                     <Trash2 size={18} />
                   </button>
@@ -688,6 +697,9 @@ export function Detalle({
             className="toque"
             onClick={() => setBorrando(true)}
             style={{
+              // Sin esto la columna con scroll lo aplastaba a ~19 px en una
+              // entrega larga (mismo fallo que BotonPrincipal, CLAUDE.md §7 bis).
+              flex: "none",
               height: 52,
               display: "flex",
               alignItems: "center",

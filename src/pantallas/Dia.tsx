@@ -189,6 +189,9 @@ export function Dia({
               placeholder="Buscar una tienda"
               style={{
                 flex: 1,
+              // Todo el alto del recuadro: antes solo respondía una franja de
+              // ~22 px en medio y el dedo caía fuera.
+              alignSelf: "stretch",
                 background: "none",
                 border: "none",
                 outline: "none",
