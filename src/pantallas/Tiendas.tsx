@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { ArrowUpDown, History, Plus, Search, Trash2 } from "lucide-react";
 import { db } from "../db/db";
-import { useAjuste, useMemoriaScroll } from "../lib/ganchos";
+import { useAjuste, useMemoriaScroll, useSinRepetir } from "../lib/ganchos";
 import { CLAVE_ORDEN_TIENDAS, guardarAjuste } from "../voz/ajustes";
 import {
   actualizarTienda,
@@ -36,6 +36,7 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
   const [borrando, setBorrando] = useState<number | null>(null);
   /** Si justo ahora tenía saldo pendiente y no se pudo borrar, para avisarlo. */
   const [noSePudo, setNoSePudo] = useState<{ id: number; deuda: Centimos } | null>(null);
+  const unaVez = useSinRepetir();
   /** Las deudas viejas se fechan ayer: son de «antes», no de hoy. */
   const ayer = sumarDias(hoyISO(), -1);
   /** "ruta" (por parada, como se reparte) o "abc" (alfabético, para buscar). */
@@ -85,11 +86,13 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
   const crear = () => {
     const nombre = nombreNuevo.trim();
     if (!nombre) return;
-    void crearTienda(nombre).then(() => {
-      avisoGuardado();
-      setNombreNuevo("");
-      setAgregando(false);
-    });
+    unaVez(() =>
+      crearTienda(nombre).then(() => {
+        avisoGuardado();
+        setNombreNuevo("");
+        setAgregando(false);
+      }),
+    );
   };
 
   const guardarNombre = (id: number, actual: string) => {
@@ -422,11 +425,13 @@ export function Tiendas({ abrirFicha }: { abrirFicha: (tiendaId: number) => void
                       onClick={() => {
                         const n = Number(monto.replace(",", "."));
                         if (!Number.isFinite(n) || n <= 0) return;
-                        void agregarDeuda(t.id!, aCentimos(n), ayer).then(() => {
-                          avisoGuardado();
-                          setEditando(null);
-                          setMonto("");
-                        });
+                        unaVez(() =>
+                          agregarDeuda(t.id!, aCentimos(n), ayer).then(() => {
+                            avisoGuardado();
+                            setEditando(null);
+                            setMonto("");
+                          }),
+                        );
                       }}
                       style={{
                         flex: "none",

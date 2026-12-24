@@ -13,7 +13,7 @@ import { descripcionEntrega, repartirPago, TOPE_REDONDEO } from "../dominio/calc
 import { aCentimos, money } from "../lib/dinero";
 import { diaCorto, horaTxt, type DiaISO } from "../lib/fecha";
 import { avisoGuardado } from "../lib/aviso";
-import { useAjuste, useMemoriaScroll } from "../lib/ganchos";
+import { useAjuste, useMemoriaScroll, useSinRepetir } from "../lib/ganchos";
 import { CLAVE_MODO_COBRANZA, CLAVE_ORDEN_COBRANZA, guardarAjuste } from "../voz/ajustes";
 import { mediana } from "../tiendas/emparejar";
 import { normalizar, parecido } from "../tiendas/normalizar";
@@ -44,6 +44,7 @@ export function Cobranza({
   abrir: (entregaId: number) => void;
 }) {
   const [abierta, setAbierta] = useState<number | null>(null);
+  const unaVez = useSinRepetir();
   const [monto, setMonto] = useState("");
   /** El texto del buscador. En el retorno con muchas cuentas, encontrar una
    *  tienda concreta a mano es lento; escribir dos letras la trae de una. */
@@ -243,10 +244,14 @@ export function Cobranza({
   };
 
   const cobrar = (tiendaId: number, centimos: number, aceptarRedondeo: boolean) => {
-    void registrarCobro(tiendaId, centimos, { fecha, aceptarRedondeo }).then(() => {
-      avisoGuardado();
-      cerrar();
-    });
+    // Un doble toque registraba el cobro dos veces: con un pago parcial, la
+    // deuda bajaba el doble de lo que de verdad le dieron.
+    unaVez(() =>
+      registrarCobro(tiendaId, centimos, { fecha, aceptarRedondeo }).then(() => {
+        avisoGuardado();
+        cerrar();
+      }),
+    );
   };
 
   return (

@@ -15,6 +15,7 @@ import {
 import { aCentimos, money } from "../lib/dinero";
 import { diaCorto, hoyISO } from "../lib/fecha";
 import { avisoAtencion, avisoGuardado } from "../lib/aviso";
+import { useSinRepetir } from "../lib/ganchos";
 import { Cabecera, Insignia, S, Segmentado, Vacio } from "../ui/base";
 
 /**
@@ -36,6 +37,7 @@ export function Polleros({ volver }: { volver: () => void }) {
   const [nombreNuevo, setNombreNuevo] = useState("");
   const [borrando, setBorrando] = useState<number | null>(null);
   const [avisoNoBorra, setAvisoNoBorra] = useState<number | null>(null);
+  const unaVez = useSinRepetir();
 
   useEffect(() => {
     if (borrando === null) return;
@@ -61,12 +63,14 @@ export function Polleros({ volver }: { volver: () => void }) {
   const crear = () => {
     const nombre = nombreNuevo.trim();
     if (!nombre) return;
-    void crearPollero(nombre).then((p) => {
-      avisoGuardado();
-      setNombreNuevo("");
-      setAgregando(false);
-      setAbierto(p.id!);
-    });
+    unaVez(() =>
+      crearPollero(nombre).then((p) => {
+        avisoGuardado();
+        setNombreNuevo("");
+        setAgregando(false);
+        setAbierto(p.id!);
+      }),
+    );
   };
 
   return (
@@ -381,6 +385,7 @@ function PanelPollero({
 function FilaMovimiento({ movimiento: m }: { movimiento: MovimientoPollero }) {
   const [abonando, setAbonando] = useState(false);
   const [monto, setMonto] = useState("");
+  const unaVez = useSinRepetir();
   const falta = m.total - m.pagado;
   const descripcion = [
     m.pollos ? `${m.pollos} pollos` : "",
@@ -434,11 +439,13 @@ function FilaMovimiento({ movimiento: m }: { movimiento: MovimientoPollero }) {
                 onClick={() => {
                   const n = Number(monto.replace(",", "."));
                   if (!Number.isFinite(n) || n <= 0) return;
-                  void abonarMovimientoPollero(m.id!, aCentimos(n), hoyISO()).then(() => {
-                    avisoGuardado();
-                    setAbonando(false);
-                    setMonto("");
-                  });
+                  unaVez(() =>
+                    abonarMovimientoPollero(m.id!, aCentimos(n), hoyISO()).then(() => {
+                      avisoGuardado();
+                      setAbonando(false);
+                      setMonto("");
+                    }),
+                  );
                 }}
                 style={{
                   flex: "none",
@@ -513,6 +520,7 @@ function FormularioMovimiento({
   const [total, setTotal] = useState("");
   const [pagado, setPagado] = useState("");
   const [notas, setNotas] = useState("");
+  const unaVez = useSinRepetir();
 
   const totalNum = Number(total.replace(",", "."));
   const listo = Number.isFinite(totalNum) && totalNum > 0;
@@ -536,7 +544,7 @@ function FormularioMovimiento({
   const registrar = () => {
     if (!listo) return;
     const pagadoNum = Number(pagado.replace(",", "."));
-    void registrarMovimientoPollero(
+    unaVez(() => registrarMovimientoPollero(
       {
         polleroId,
         tipo,
@@ -551,7 +559,7 @@ function FormularioMovimiento({
     ).then(() => {
       avisoGuardado();
       onListo();
-    });
+    }));
   };
 
   return (

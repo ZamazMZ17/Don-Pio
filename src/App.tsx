@@ -365,68 +365,83 @@ export default function App() {
   }, [rec, escuchando, modoTeclado]);
 
   /** Confirma la propuesta. Aquí es donde por fin se escribe en la base. */
+  const confirmarYa = async (tiendaId: number | null, nombreEscrito?: string) => {
+    if (!propuesta) return;
+    const { intencion: i } = propuesta;
+
+    const ctx: Contexto = await contextoDeRuta(fecha);
+    const id =
+      tiendaId ??
+      (await crearTienda(nombreEscrito || i.cliente || "Cliente nuevo", {
+        pesa: i.sinPesar ? 0 : 1,
+      })).id!;
+
+    // Qué tuvo que corregir de lo que entendió el dictado: la señal para
+    // mejorarlo (ver registroDictados.ts y Ajustes → Audios del dictado).
+    if (propuesta.dictadoId !== undefined && propuesta.original) {
+      const tiendaCambio = (tiendaId ?? null) !== (propuesta.tiendaPropuesta ?? null);
+      void guardarResultadoDictado(
+        propuesta.dictadoId,
+        i,
+        camposCorregidos(propuesta.original, i, tiendaCambio),
+      );
+    }
+
+    if (i.intencion === "registrar_pago" || i.intencion === "abono_deuda") {
+      // «Pagó todo» sin monto: se cobra la cuenta entera que tenga abierta,
+      // redondeada a la moneda mínima (10 céntimos) y con el resto perdonado
+      // como descuento — igual que el botón «Me pagó todo» de Cobranza.
+      const monto = i.pagoTodo
+        ? aCobrar(await cuentaTotalDe(id, fecha))
+        : aCentimos(i.monto ?? 0);
+      await registrarCobro(id, monto, { fecha, aceptarRedondeo: i.pagoTodo });
+    } else {
+      const tienda = await db.tiendas.get(id);
+      const entregaId = await registrarEntrega(
+        {
+          tiendaId: id,
+          pollos: i.pollos,
+          piernas: i.piernas,
+          pechos: i.pechos,
+          sinPesar: i.sinPesar,
+          tandas: i.tandasKg.map(aGramos),
+          peso: i.pesoTotalKg ? aGramos(i.pesoTotalKg) : undefined,
+          // Sin precio dictado se usa el que le toca hoy: el base del día más
+          // la diferencia de la tienda, o su precio de siempre. Es lo que hace
+          // que «lo de siempre» funcione y que el base mueva a todos a la vez.
+          precioKg: i.precioPorKg
+            ? aCentimos(i.precioPorKg)
+            : precioEfectivoKg(tienda, jornada?.precioBaseKg ?? 0),
+          precioPollo: tienda?.precioPolloDefecto,
+          totalDictado: i.totalDictado ? aCentimos(i.totalDictado) : undefined,
+          notas: i.notas,
+        },
+        ctx,
+        { fecha, dictado: i.cliente },
+      );
+      // Solo si vino de un dictado: en la vista de ruta se registra tocando
+      // la tienda, sin dictado que ligar.
+      if (propuesta.dictadoId !== undefined) await ligarAEntrega(propuesta.dictadoId, entregaId);
+    }
+
+    avisoGuardado();
+    setPropuesta(null);
+  };
+
+  /**
+   * «Confirmar» con doble toque creaba dos entregas: el segundo toque llegaba
+   * antes de que el primero terminara de guardar y de cerrar la tarjeta.
+   */
+  const confirmando = useRef(false);
   const confirmar = useCallback(
     async (tiendaId: number | null, nombreEscrito?: string) => {
-      if (!propuesta) return;
-      const { intencion: i } = propuesta;
-
-      const ctx: Contexto = await contextoDeRuta(fecha);
-      const id =
-        tiendaId ??
-        (await crearTienda(nombreEscrito || i.cliente || "Cliente nuevo", {
-          pesa: i.sinPesar ? 0 : 1,
-        })).id!;
-
-      // Qué tuvo que corregir de lo que entendió el dictado: la señal para
-      // mejorarlo (ver registroDictados.ts y Ajustes → Audios del dictado).
-      if (propuesta.dictadoId !== undefined && propuesta.original) {
-        const tiendaCambio = (tiendaId ?? null) !== (propuesta.tiendaPropuesta ?? null);
-        void guardarResultadoDictado(
-          propuesta.dictadoId,
-          i,
-          camposCorregidos(propuesta.original, i, tiendaCambio),
-        );
+      if (!propuesta || confirmando.current) return;
+      confirmando.current = true;
+      try {
+        await confirmarYa(tiendaId, nombreEscrito);
+      } finally {
+        confirmando.current = false;
       }
-
-      if (i.intencion === "registrar_pago" || i.intencion === "abono_deuda") {
-        // «Pagó todo» sin monto: se cobra la cuenta entera que tenga abierta,
-        // redondeada a la moneda mínima (10 céntimos) y con el resto perdonado
-        // como descuento — igual que el botón «Me pagó todo» de Cobranza.
-        const monto = i.pagoTodo
-          ? aCobrar(await cuentaTotalDe(id, fecha))
-          : aCentimos(i.monto ?? 0);
-        await registrarCobro(id, monto, { fecha, aceptarRedondeo: i.pagoTodo });
-      } else {
-        const tienda = await db.tiendas.get(id);
-        const entregaId = await registrarEntrega(
-          {
-            tiendaId: id,
-            pollos: i.pollos,
-            piernas: i.piernas,
-            pechos: i.pechos,
-            sinPesar: i.sinPesar,
-            tandas: i.tandasKg.map(aGramos),
-            peso: i.pesoTotalKg ? aGramos(i.pesoTotalKg) : undefined,
-            // Sin precio dictado se usa el que le toca hoy: el base del día más
-            // la diferencia de la tienda, o su precio de siempre. Es lo que hace
-            // que «lo de siempre» funcione y que el base mueva a todos a la vez.
-            precioKg: i.precioPorKg
-              ? aCentimos(i.precioPorKg)
-              : precioEfectivoKg(tienda, jornada?.precioBaseKg ?? 0),
-            precioPollo: tienda?.precioPolloDefecto,
-            totalDictado: i.totalDictado ? aCentimos(i.totalDictado) : undefined,
-            notas: i.notas,
-          },
-          ctx,
-          { fecha, dictado: i.cliente },
-        );
-        // Solo si vino de un dictado: en la vista de ruta se registra tocando
-        // la tienda, sin dictado que ligar.
-        if (propuesta.dictadoId !== undefined) await ligarAEntrega(propuesta.dictadoId, entregaId);
-      }
-
-      avisoGuardado();
-      setPropuesta(null);
     },
     [propuesta, fecha, jornada],
   );

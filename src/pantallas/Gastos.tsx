@@ -5,6 +5,7 @@ import { db } from "../db/db";
 import { aCentimos, money } from "../lib/dinero";
 import { diaCorto, type DiaISO } from "../lib/fecha";
 import { avisoGuardado } from "../lib/aviso";
+import { useSinRepetir } from "../lib/ganchos";
 import { Cabecera, S, Vacio } from "../ui/base";
 
 /**
@@ -28,9 +29,11 @@ export function Gastos({ fecha, volver }: { fecha: DiaISO; volver: () => void })
   const valor = Number(monto.replace(",", "."));
   const listo = Number.isFinite(valor) && valor > 0;
 
+  const unaVez = useSinRepetir();
   const agregar = () => {
     if (!listo) return;
-    void db.gastos
+    unaVez(() =>
+      db.gastos
       .add({
         fecha,
         concepto: concepto.trim() || "Gasto",
@@ -41,7 +44,8 @@ export function Gastos({ fecha, volver }: { fecha: DiaISO; volver: () => void })
         avisoGuardado();
         setConcepto("");
         setMonto("");
-      });
+      }),
+    );
   };
 
   return (
