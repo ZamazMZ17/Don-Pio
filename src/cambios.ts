@@ -203,4 +203,19 @@ export const CAMBIOS: Cambio[] = [
     texto:
       "Arreglado: «Deberías tener en la caja» ahora cuenta todo lo que entró y salió ese día — también lo que te pagaron de deudas viejas y la plata de los polleros —, con el desglose renglón por renglón. Antes salía de menos y parecía que no cuadraba. También se corrigió que cobrar una deuda vieja desde el detalle de una entrega podía dar por pagado, sin querer, lo que te debían de hoy.",
   },
+  {
+    fecha: "2026-12-24",
+    texto:
+      "Ahora se guarda el audio de cada dictado (en Documentos › DonPio › Audios, desde Android 13) junto con lo que la app entendió y lo que tuviste que corregir. En Ajustes → Audios del dictado ves cuántas veces acierta y qué le corriges más, y puedes sacar todo a un archivo para estudiarlo y mejorar el dictado.",
+  },
+  {
+    fecha: "2026-12-24",
+    texto:
+      "Tus datos están más seguros: se hace una copia sola cada día en Documentos › DonPio › Respaldos (quedan las de la última semana), y el respaldo ahora también lleva Polleros. Restaurar un respaldo viejo ya no reabre días cerrados ni revive deudas que ya cobraste.",
+  },
+  {
+    fecha: "2026-12-24",
+    texto:
+      "Arreglado: una entrega sin precio desaparecía al cerrar el día y no se cobraba nunca; ahora te sale arriba en Cobranza para ponerle el total. Un doble toque ya no registra un cobro o un gasto dos veces, y borrar un gasto o un movimiento de pollero pide confirmar. Además la app abre bastante más rápido cuando ya tiene meses de datos.",
+  },
 ];

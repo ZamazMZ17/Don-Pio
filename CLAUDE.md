@@ -127,7 +127,7 @@ intérprete que lo dictado.
 | **Ficha del cliente** | Todo lo que se sabe de él: lo que debe ahora, su precio por kilo de hoy y entre qué precios se ha movido, lo que ha comprado, cuántas veces quedó debiendo, lo regalado en redondeos y sus últimas entregas |
 | **Historial** | Días cerrados y la semana, con un botón para el informe de Gemini de esos 7 días |
 | **Detalle de día** | Un día cerrado, entrega por entrega, cada una con **Corregir esta entrega** — y lo que cambie llega hasta la deuda del cliente (§8) |
-| **Ajustes** | Apariencia (oscuro/claro/sistema), hora de cierre, redondeo, sonido, respaldo, la API key de Gemini (solo para informes) y **Actualización**: qué versión tiene puesta y el enlace para bajar la última |
+| **Ajustes** | Apariencia (oscuro/claro/sistema), hora de cierre, redondeo, sonido, **Audios del dictado** (§8 bis), respaldo (manual y el automático diario), la API key de Gemini (solo para informes) y **Actualización**: qué versión tiene puesta y el enlace para bajar la última |
 | **Cargar stock** | «¿Con cuánto sales hoy?», con la sugerencia aprendida por día de semana. Un tercer campo, aparte, para los pechos que compró ya sueltos cuando le faltó mercadería (§7, `stockPechos`) |
 | **Menú** | Cuadrícula de 8 fichas, detrás de la pestaña «Más» |
 | **Cómo se usa** | Dos caminos al mismo sitio. Arriba, **el tour guiado** (`ui/Tour.tsx` + `src/tour.ts`): oscurece la app, recorta un botón **de verdad** con un anillo que parpadea, y va navegando solo de pantalla en pantalla. Debajo, la guía escrita paso a paso (`src/tutorial.ts`). **Hay que actualizar los dos cuando la app cambia**: un tutorial que describe una versión vieja enseña a buscar botones que ya no están |
@@ -649,13 +649,40 @@ como sugerencia antes de tocar «Crear», igual que la lista de candidatas del d
   Detalle de un día cerrado ya no enseña ese botón (se cobra desde el banner de la deuda).
   Los tres salieron de la misma sonda dirigida (`db/caja.test.ts`).
 
+- **El respaldo no llevaba Polleros, y restaurar uno viejo deshacía cosas.** Tres fallos
+  de la misma sonda (`db/respaldoSondas.test.ts`): (1) `generarRespaldo` no incluía las
+  tres tablas de Polleros — cambiar de teléfono perdía las compras y ventas con colegas y
+  lo que se les debía; (2) `ponerOAgregar` **pisaba** la fila del teléfono con la versión
+  vieja del respaldo cuando era la misma (misma `creada`): una deuda cobrada después
+  volvía a aparecer; (3) las jornadas se pisaban siempre, y restaurar un respaldo sacado
+  antes de cerrar **reabría** el día — cerrarlo otra vez duplicaba las deudas. Ahora: la
+  misma fila = manda la del teléfono; un día cerrado no se reabre; Polleros viaja, con
+  un «Pollero borrado» de reemplazo para movimientos huérfanos (igual que las tiendas).
+- **Una entrega sin precio desaparecía al cerrar el día.** Vale 0, así que al cerrar no
+  nace ninguna deuda, y Cobranza solo mira lo de hoy y las deudas: esos pollos no se
+  cobraban nunca. `entregasSinPrecio()` las rescata y Cobranza las enseña arriba; al
+  ponerles el total en el Detalle, `ajustarDeudaTrasCorregir` crea la deuda. El Cierre
+  avisa antes de cerrar.
+- **Un doble toque registraba las cosas dos veces.** El segundo toque llegaba antes de
+  que el primero terminara de guardar: un cobro parcial de S/ 50 dejaba la deuda en 0, un
+  gasto se apuntaba dos veces, «Confirmar» creaba dos entregas. Comprobado con toques
+  reales contra el código viejo. Todo botón que escribe en la base pasa por
+  `useSinRepetir()` (`lib/ganchos.ts`), y lo que borra plata por `BorrarConConfirmacion`.
+- **Lo que recorre tablas enteras crece con los meses.** Con un año de datos (18 mil
+  entregas) y la CPU frenada 4×, el arranque tardaba 1,8 s y Cobranza 130 ms porque se
+  leían **todas** las deudas de la historia para quedarse con las abiertas, y
+  `cerrarDiasPasados` —que corre en cada arranque— leía todas las entregas para saber
+  qué fechas había. Ahora van por índice (`where("cerrada").equals(0)`,
+  `orderBy/uniqueKeys` de `fecha`): 590 ms y 10 ms. **Cualquier consulta nueva que corra
+  en Hoy, Cobranza o al arrancar tiene que ir por índice**, no `toArray()` + filtro.
+
 ## 8. Modelo de datos
 
 Ver `src/db/db.ts`. Notas de implementación:
 
 - IndexedDB **no indexa booleanos**: los campos indexados van como `0 | 1` (tipo `Bandera`).
-- El **audio se guarda antes de llamar a nada**. Si Gemini falla o no hay key, el dictado
-  queda como `pendiente` y se reintenta. Nada de lo dicho se pierde jamás.
+- El dictado ya no manda audio a nadie (§3), pero **sí lo guarda para estudiarlo**: ver
+  §8 bis.
 - El dinero se guarda en **céntimos enteros** y el peso en **gramos enteros**, nunca en
   flotantes. `0.1 + 0.2 !== 0.3` y aquí estamos cuadrando una caja física contra la app.
 - **Nada que se llame desde `useLiveQuery` puede escribir.** Dexie corre esas consultas en
@@ -693,6 +720,43 @@ Ver `src/db/db.ts`. Notas de implementación:
   traen `undefined`, que es justo «este pago no fijó ningún total».
 
 ---
+
+## 8 bis. Audios del dictado y aprender de los errores
+
+Pedido del dueño: guardar las grabaciones en una carpeta del teléfono para estudiarlas
+después y que la app mejore con eso.
+
+- **El audio lo graba Java, no la WebView** (`GrabadorDictado.java`). El micrófono lo
+  puede tener uno solo: si la app grabara aparte mientras el reconocedor escucha, en
+  muchos teléfonos uno de los dos recibe silencio — y suele perder el dictado. Desde
+  **Android 13** el reconocedor acepta que le den el audio ya abierto
+  (`EXTRA_AUDIO_SOURCE`): el grabador abre el micrófono una vez por dictado, comprime a
+  AAC 16 kHz (~3 KB/s) y le pasa el mismo sonido a cada tramo por una tubería **no
+  bloqueante** (si el reconocedor deja de leer, se le descarta a él; el archivo nunca
+  espera). En Android 12 o antes no se graba: el resto sigue igual.
+- Va a `Documentos/DonPio/Audios` (MediaStore, carpeta pública, sobrevive a
+  desinstalar). Se borran solos pasados 30/60/90 días (Ajustes); solo puede borrar los
+  que creó esta instalación.
+- **Si en un teléfono el reconocedor no acepta el audio de la app** (dos dictados
+  seguidos sin texto aunque el micrófono oyó voz), la grabación se apaga sola
+  (`CLAVE_AUDIO_AUTO_APAGADO`) y Ajustes lo explica. No se probó en su teléfono real al
+  escribirse: si «le hablo y no entiende» vuelve, lo primero es apagar ese interruptor.
+- Cada fila de `dictados` guarda lo oído (`transcripcion`), lo entendido (`json`), lo
+  confirmado (`final`), **qué campos corrigió** (`corregido`), por dónde entró
+  (`entrada`: voz/teclado) y su audio. Los dictados que fallaron se guardan igual con su
+  audio: son los más útiles. `registroDictados.ts` arma el JSONL que exporta Ajustes
+  («Guardar el registro para estudiar» → `Documentos/DonPio/dictados-AAAA-MM-DD.jsonl`)
+  y el porcentaje de aciertos de 30 días.
+- Para mejorar el dictado con eso: si `oido` ya está mal, el fallo es del reconocedor
+  (audio, ruido, pista de nombres); si `oido` está bien y `entendido` mal, es del parser
+  (`parserLocal.ts`) — y ese caso real va como prueba a `parserLocal.test.ts`.
+- **Lo que aprende solo**: los nombres (alias, con tope de 12 y «lo que se vuelve a oír
+  se queda», ver `aprender()`), la hora y la parada de cada tienda, y su precio. Los
+  números no se aprenden solos a propósito: un «aprendizaje» equivocado de cantidades
+  cobraría mal en silencio.
+- **Copia automática diaria** (`respaldoAutomatico.ts`): `Documentos/DonPio/Respaldos/
+  respaldo-<díasemana>.json`, al abrir la app (20 s después, para no competir con la
+  primera pantalla) y al cerrar el día. Quedan siempre las de la última semana.
 
 ## 9. Comandos
 

@@ -135,7 +135,8 @@ export const PASOS: PasoTutorial[] = [
     titulo: "10 · Ajustes",
     cuerpo: [
       "Ahí eliges si la app se ve clara u oscura, la hora de cierre, y si quieres el sonido al guardar.",
-      "También está el respaldo: guarda una copia de vez en cuando, sobre todo antes de cambiar de teléfono.",
+      "El respaldo se hace solo cada día, en Documentos › DonPio › Respaldos del teléfono. Si cambias de teléfono, copia esa carpeta y restáurala desde aquí.",
+      "En «Audios del dictado» ves cuántas veces acierta el dictado y qué es lo que más le corriges. Los audios quedan en Documentos › DonPio › Audios para estudiarlos.",
       "Y «Ver la Agenda en Hoy», por si quieres además la lista de lo ya entregado del día.",
     ],
     truco: "La clave de Gemini es solo para los informes del día y de la semana. El dictado funciona sin ella.",
