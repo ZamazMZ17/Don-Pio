@@ -24,6 +24,7 @@ import { avisoAtencion, avisoGuardado } from "../lib/aviso";
 import { esNativo } from "../lib/plataforma";
 import { Cabecera, Interruptor as Switch, S, Segmentado } from "../ui/base";
 import { AjustesDictado } from "./AjustesDictado";
+import { CLAVE_RESPALDO_AUTO } from "../db/respaldoAutomatico";
 
 /**
  * Ajustes. Lo importante aquí es la API key: vive en el dispositivo y no se
@@ -42,6 +43,7 @@ export function Ajustes({ volver }: { volver: () => void }) {
   const tema = useAjuste(CLAVE_TEMA, "claro") as Tema;
 
   const tiendas = useLiveQuery(() => db.tiendas.count(), []) ?? 0;
+  const ultimaCopia = useAjuste(CLAVE_RESPALDO_AUTO);
   const [verKey, setVerKey] = useState(false);
 
   const [compartiendo, setCompartiendo] = useState(false);
@@ -278,6 +280,23 @@ export function Ajustes({ volver }: { volver: () => void }) {
             Para pasar tus tiendas, entregas y deudas a otro teléfono, o para tener una copia por
             las dudas. Nunca incluye tu API key.
           </div>
+          {esNativo && (
+            <div
+              style={{ fontSize: 13, color: "var(--texto-3)", marginBottom: 12, lineHeight: 1.5 }}
+            >
+              Además se hace una copia sola cada día en{" "}
+              <b style={{ color: "var(--texto-2)" }}>Documentos › DonPio › Respaldos</b> (quedan las
+              de los últimos 7 días).{" "}
+              {ultimaCopia
+                ? `La última: ${new Date(ultimaCopia).toLocaleString("es-PE", {
+                    weekday: "long",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}.`
+                : "Todavía no se ha hecho ninguna."}
+              {" "}Si cambias de teléfono, restáurala con el botón de abajo.
+            </div>
+          )}
 
           <button
             onClick={() => void compartirRespaldo()}

@@ -313,9 +313,16 @@ public class Reconocedor extends Plugin {
         }
         String nombre = call.getString("nombre", "dictados.jsonl");
         String texto = call.getString("texto", "");
+        String subcarpeta = call.getString("carpeta", "");
+        // Solo un nombre de carpeta suelto, nunca una ruta: que nadie escriba
+        // fuera de Documentos/DonPio.
+        if (!subcarpeta.matches("[A-Za-z0-9_-]{0,40}") || !nombre.matches("[A-Za-z0-9_.-]{1,80}")) {
+            call.reject("nombre-invalido");
+            return;
+        }
         try {
             JSObject r = new JSObject();
-            r.put("ruta", GrabadorDictado.escribirDocumento(getContext(), nombre, texto));
+            r.put("ruta", GrabadorDictado.escribirDocumento(getContext(), subcarpeta, nombre, texto));
             call.resolve(r);
         } catch (Exception e) {
             call.reject("no-se-pudo-escribir");

@@ -535,6 +535,42 @@ export async function cuentasPendientes(
 }
 
 /**
+ * Entregas que se quedaron **sin precio** en un día que ya cerró.
+ *
+ * Al cerrar, lo pendiente de cada entrega pasa a `deudas` — pero una entrega
+ * sin precio («sin pesar» sin total, o confirmada sin peso ni precio) vale 0,
+ * así que no nace ninguna deuda y desaparecía de todas partes: esos pollos no
+ * se cobraban nunca. Aquí se rescatan para que Cobranza las enseñe; al ponerle
+ * el total en el Detalle, `ajustarDeudaTrasCorregir` crea la deuda y entra en
+ * la cobranza de siempre.
+ */
+export async function entregasSinPrecio(
+  hoy: DiaISO = hoyISO(),
+): Promise<{ entrega: Entrega; tienda: Tienda | undefined }[]> {
+  const cerradas = new Set(
+    (await db.jornadas.where("estado").equals("cerrada").toArray()).map((j) => j.fecha),
+  );
+  const sueltas = await db.entregas
+    .where("fecha")
+    .below(hoy)
+    .filter(
+      (e) =>
+        cerradas.has(e.fecha) &&
+        e.totalCalculado === 0 &&
+        e.totalCobrado === 0 &&
+        e.pollos + e.piernas + (e.pechos ?? 0) > 0,
+    )
+    .toArray();
+  if (!sueltas.length) return [];
+  const tiendas = new Map(
+    (await db.tiendas.bulkGet([...new Set(sueltas.map((e) => e.tiendaId))])).map((t) => [t?.id, t]),
+  );
+  return sueltas
+    .sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : a.orden - b.orden))
+    .map((entrega) => ({ entrega, tienda: tiendas.get(entrega.tiendaId) }));
+}
+
+/**
  * **Todas** las tiendas de la ruta, cobradas o no, entregadas o no. Para la
  * vista "Ruta" de Cobranza: el pedido es que se vea igual que la vista de
  * ruta de Hoy —misma lista, mismo orden— pero con lo cobrado marcado y las

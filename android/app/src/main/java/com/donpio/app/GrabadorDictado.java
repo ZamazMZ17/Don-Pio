@@ -408,10 +408,11 @@ class GrabadorDictado {
      * dictados para estudiar). Si ya existe uno con ese nombre creado por esta
      * instalación, se reemplaza.
      */
-    static String escribirDocumento(Context contexto, String nombreArchivo, String texto) throws IOException {
+    static String escribirDocumento(Context contexto, String subcarpeta, String nombreArchivo, String texto)
+        throws IOException {
         ContentResolver cr = contexto.getContentResolver();
         Uri coleccion = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-        String carpeta = "Documents/DonPio/";
+        String carpeta = "Documents/DonPio/" + (subcarpeta.isEmpty() ? "" : subcarpeta + "/");
         try (Cursor c = cr.query(
             coleccion,
             new String[] { MediaStore.MediaColumns._ID },

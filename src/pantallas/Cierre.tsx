@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../db/db";
 import { cerrarDia, leerJornada, resumenDe } from "../db/jornada";
+import { respaldoAutomatico } from "../db/respaldoAutomatico";
 import { cuentasPendientes } from "../db/entregas";
 import { money } from "../lib/dinero";
 import type { DiaISO } from "../lib/fecha";
@@ -29,7 +30,16 @@ export function Cierre({ fecha, volver }: { fecha: DiaISO; volver: () => void })
       leerJornada(fecha),
       cuentasPendientes(fecha),
     ]);
-    return { resumen, jornada, pendiente: cuentas.reduce((a, c) => a + c.total, 0) };
+    const sinPrecio = (await db.entregas.where("fecha").equals(fecha).toArray()).filter(
+      (e) => e.totalCalculado === 0 && e.totalCobrado === 0 && e.pollos + e.piernas + (e.pechos ?? 0) > 0,
+    );
+    const nombres = await db.tiendas.bulkGet([...new Set(sinPrecio.map((e) => e.tiendaId))]);
+    return {
+      resumen,
+      jornada,
+      pendiente: cuentas.reduce((a, c) => a + c.total, 0),
+      sinPrecio: nombres.map((t) => t?.nombre ?? "Sin nombre"),
+    };
   }, [fecha]);
 
   const cerrada = datos?.jornada.estado === "cerrada";
@@ -45,11 +55,13 @@ export function Cierre({ fecha, volver }: { fecha: DiaISO; volver: () => void })
   }, [cerrada, fecha]);
 
   if (!datos) return null;
-  const { resumen, pendiente } = datos;
+  const { resumen, pendiente, sinPrecio } = datos;
 
   const cerrar = () => {
     void cerrarDia(fecha, resumen.caja, cuadro).then(() => {
       avisoGuardado();
+      // El día cerrado es el mejor momento para la copia: ya está todo.
+      void respaldoAutomatico(true);
       volver();
     });
   };
@@ -343,6 +355,26 @@ export function Cierre({ fecha, volver }: { fecha: DiaISO; volver: () => void })
               Al cerrar, los {money(pendiente)} que faltan pasan como deuda de cada tienda y el
               día queda congelado. Esto no se puede deshacer.
             </div>
+            {/* Sin precio no hay monto que pase a deuda: se avisa antes, y
+                después del cierre siguen a la vista en Cobranza. */}
+            {sinPrecio.length > 0 && (
+              <div
+                style={{
+                  background: "color-mix(in srgb, var(--ambar) 14%, var(--superficie))",
+                  borderRadius: "var(--radio-lg)",
+                  padding: 16,
+                  fontSize: 15,
+                  color: "var(--texto-2)",
+                  lineHeight: 1.55,
+                }}
+              >
+                <b style={{ color: "var(--ambar)" }}>
+                  {sinPrecio.length === 1 ? "Una entrega no tiene precio" : `${sinPrecio.length} entregas no tienen precio`}
+                </b>{" "}
+                ({[...new Set(sinPrecio)].join(", ")}). Si cierras así no pasan a deuda: te quedan en Cobranza
+                para que les pongas el total.
+              </div>
+            )}
             <BotonPrincipal onClick={cerrar} alto={62}>
               Sí, cerrar el día
             </BotonPrincipal>

@@ -50,8 +50,8 @@ interface ReconocedorNativoPlugin {
   grabacionIniciar(opciones: { dias: number }): Promise<{ activa: boolean; archivo?: string; motivo?: string }>;
   grabacionTerminar(): Promise<FinGrabacion>;
   grabacionCancelar(): Promise<void>;
-  /** Escribe un texto en Documentos/DonPio. */
-  escribirDocumento(opciones: { nombre: string; texto: string }): Promise<{ ruta: string }>;
+  /** Escribe un texto en Documentos/DonPio (o en una subcarpeta suya). */
+  escribirDocumento(opciones: { nombre: string; texto: string; carpeta?: string }): Promise<{ ruta: string }>;
   iniciar(opciones: OpcionesIniciar): Promise<void>;
   detener(): Promise<void>;
   cancelar(): Promise<void>;

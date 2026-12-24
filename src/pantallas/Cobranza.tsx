@@ -7,7 +7,7 @@ import {
 } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { ArrowUpDown, Pencil, Search, X } from "lucide-react";
-import { cuentasDelDia, cuentasPendientes, registrarCobro } from "../db/entregas";
+import { cuentasDelDia, cuentasPendientes, entregasSinPrecio, registrarCobro } from "../db/entregas";
 import type { Entrega } from "../db/db";
 import { descripcionEntrega, repartirPago, TOPE_REDONDEO } from "../dominio/calculo";
 import { aCentimos, money } from "../lib/dinero";
@@ -113,6 +113,7 @@ export function Cobranza({
   }, [abierta]);
 
   const cuentas = useLiveQuery(() => cuentasPendientes(fecha, orden), [fecha, orden]);
+  const sinPrecio = useLiveQuery(() => entregasSinPrecio(fecha), [fecha]) ?? [];
   // Solo se pide cuando hace falta: en modo "deudas" no se usa para nada.
   const cuentasRuta = useLiveQuery(
     () => (modo === "ruta" ? cuentasDelDia(fecha) : Promise.resolve([])),
@@ -408,7 +409,53 @@ export function Cobranza({
           gap: 10,
         }}
       >
-        {listaActual.length === 0 && (
+        {/*
+          Entregas de días ya cerrados que se quedaron sin precio: no tienen
+          monto, así que no nació deuda y no salen en ninguna cuenta. Se tocan
+          para ponerles el total; ahí se vuelven deuda y se cobran como siempre.
+        */}
+        {abierta === null && sinPrecio.length > 0 && (
+          <div
+            style={{
+              background: "color-mix(in srgb, var(--ambar) 14%, var(--superficie))",
+              borderRadius: "var(--radio-md)",
+              padding: "12px 14px 6px",
+            }}
+          >
+            <div style={{ fontSize: 15, fontWeight: 700, color: "var(--ambar)", marginBottom: 2 }}>
+              Sin precio de días pasados
+            </div>
+            <div style={{ fontSize: 13, color: "var(--texto-3)", lineHeight: 1.45, marginBottom: 4 }}>
+              Ponles el total para poder cobrarlas.
+            </div>
+            {sinPrecio.map(({ entrega: e, tienda }) => (
+              <button
+                key={e.id}
+                className="toque"
+                onClick={() => abrir(e.id!)}
+                style={{
+                  width: "100%",
+                  minHeight: 52,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  borderTop: "1px solid var(--linea)",
+                }}
+              >
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ fontSize: 16, fontWeight: 600 }}>{tienda?.nombre ?? "Sin nombre"}</span>
+                  <span style={{ fontSize: 13, color: "var(--texto-3)" }}>
+                    {" · "}
+                    {descripcionEntrega(e)} · {diaCorto(e.fecha).toLowerCase()}
+                  </span>
+                </span>
+                <Pencil size={18} color="var(--acento-claro)" style={{ flexShrink: 0 }} />
+              </button>
+            ))}
+          </div>
+        )}
+
+        {listaActual.length === 0 && sinPrecio.length === 0 && (
           <Vacio
             titulo={modo === "ruta" ? "Todavía no hay nada hoy" : "No queda nada por cobrar"}
             sub={
