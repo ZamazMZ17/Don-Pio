@@ -2,8 +2,10 @@ package com.donpio.app;
 
 import android.Manifest;
 import android.content.Intent;
+import android.media.AudioFormat;
 import android.os.Bundle;
 import android.os.Build;
+import android.os.ParcelFileDescriptor;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -18,7 +20,11 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 
+import java.io.IOException;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
+import java.util.Locale;
 
 /**
  * Reconocedor de voz propio, con el control fino que el plugin de la
@@ -52,6 +58,21 @@ import java.util.ArrayList;
 public class Reconocedor extends Plugin {
 
     private SpeechRecognizer reconocedor;
+
+    /**
+     * El audio del dictado en curso (ver GrabadorDictado). Vive de una punta a
+     * la otra del dictado, a través de todos sus tramos de escucha: cada tramo
+     * recibe su tubería con el mismo sonido que va al archivo.
+     */
+    private volatile GrabadorDictado grabador;
+    private volatile String archivoGrabando;
+    /** El extremo de lectura que se le dio al tramo abierto. */
+    private ParcelFileDescriptor lecturaTramo;
+
+    /** Desde Android 13 el reconocedor acepta que le den el audio ya abierto. */
+    private static boolean puedeGrabar() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU;
+    }
 
     @PluginMethod
     public void disponible(PluginCall call) {
@@ -125,6 +146,25 @@ public class Reconocedor extends Plugin {
             }
         }
 
+        /*
+         * Con el dictado grabándose, el reconocedor no abre el micrófono: lee
+         * el mismo sonido que va al archivo, por una tubería nueva para este
+         * tramo. Si algo falla al crearla, el tramo sigue sin ella — mejor un
+         * dictado sin audio guardado que un dictado que no oye.
+         */
+        if (grabador != null && puedeGrabar()) {
+            try {
+                cerrarLecturaTramo();
+                lecturaTramo = grabador.nuevaTuberia();
+                intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, lecturaTramo);
+                intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1);
+                intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT);
+                intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, GrabadorDictado.FRECUENCIA);
+            } catch (IOException e) {
+                cerrarLecturaTramo();
+            }
+        }
+
         // SpeechRecognizer exige el hilo principal, para crear y para todo.
         getActivity().runOnUiThread(() -> {
             try {
@@ -159,6 +199,129 @@ public class Reconocedor extends Plugin {
         });
     }
 
+    /* ── Grabación del audio del dictado ─────────────────────────────── */
+
+    @PluginMethod
+    public void grabacionDisponible(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("disponible", puedeGrabar());
+        r.put("sdk", Build.VERSION.SDK_INT);
+        call.resolve(r);
+    }
+
+    /**
+     * Empieza a grabar un dictado. Se llama antes del primer tramo de
+     * escucha. Nunca rechaza: si no se puede grabar, responde `activa: false`
+     * con el motivo, y el dictado sigue como siempre, sin audio.
+     */
+    @PluginMethod
+    public void grabacionIniciar(PluginCall call) {
+        JSObject r = new JSObject();
+        if (!puedeGrabar()) {
+            r.put("activa", false);
+            r.put("motivo", "version");
+            call.resolve(r);
+            return;
+        }
+        if (getPermissionState("microfono") != PermissionState.GRANTED) {
+            r.put("activa", false);
+            r.put("motivo", "permiso");
+            call.resolve(r);
+            return;
+        }
+        detenerGrabacion(false);
+
+        int dias = call.getInt("dias", 60);
+        new Thread(() -> GrabadorDictado.borrarViejos(getContext(), dias), "DonPio-limpiar").start();
+
+        String nombre = "dictado-"
+            + new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date())
+            + ".m4a";
+        GrabadorDictado g = new GrabadorDictado(getContext(), nombre);
+        try {
+            g.iniciar();
+            grabador = g;
+            archivoGrabando = nombre;
+            r.put("activa", true);
+            r.put("archivo", nombre);
+        } catch (IOException e) {
+            r.put("activa", false);
+            r.put("motivo", e.getMessage() == null ? "error" : e.getMessage());
+        }
+        call.resolve(r);
+    }
+
+    /** Cierra el archivo del dictado y dice cómo quedó. */
+    @PluginMethod
+    public void grabacionTerminar(PluginCall call) {
+        call.resolve(detenerGrabacion(true));
+    }
+
+    /** El dictado se abandonó: se para y se borra el archivo. */
+    @PluginMethod
+    public void grabacionCancelar(PluginCall call) {
+        detenerGrabacion(false);
+        call.resolve();
+    }
+
+    private JSObject detenerGrabacion(boolean guardar) {
+        JSObject r = new JSObject();
+        GrabadorDictado g = grabador;
+        String nombre = archivoGrabando;
+        grabador = null;
+        archivoGrabando = null;
+        cerrarLecturaTramo();
+        if (g == null) return r;
+        r.put("duracionMs", g.duracionMs());
+        r.put("msConVoz", g.msConVoz());
+        if (guardar) {
+            if (g.terminar()) r.put("archivo", nombre);
+        } else {
+            g.cancelar();
+        }
+        return r;
+    }
+
+    private void cerrarLecturaTramo() {
+        if (lecturaTramo != null) {
+            try {
+                lecturaTramo.close();
+            } catch (IOException ignorada) {}
+            lecturaTramo = null;
+        }
+    }
+
+    /**
+     * Fin del tramo: deja de alimentar al reconocedor hasta el siguiente. Corre
+     * en el hilo principal; la tubería de lectura la cierra el próximo
+     * `arrancar` o el fin del dictado, desde el hilo del plugin.
+     */
+    private void finDeTramo() {
+        GrabadorDictado g = grabador;
+        if (g != null) g.soltarTuberia();
+    }
+
+    /**
+     * Escribe un texto en Documentos/DonPio — el registro de dictados para
+     * estudiarlos junto con sus audios.
+     */
+    @PluginMethod
+    public void escribirDocumento(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            call.reject("version");
+            return;
+        }
+        String nombre = call.getString("nombre", "dictados.jsonl");
+        String texto = call.getString("texto", "");
+        try {
+            JSObject r = new JSObject();
+            r.put("ruta", GrabadorDictado.escribirDocumento(getContext(), nombre, texto));
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject("no-se-pudo-escribir");
+        }
+    }
+
     private void soltarReconocedor() {
         if (reconocedor != null) {
             try {
@@ -172,6 +335,7 @@ public class Reconocedor extends Plugin {
     @Override
     protected void handleOnDestroy() {
         soltarReconocedor();
+        detenerGrabacion(false);
     }
 
     private String primerTexto(Bundle resultados) {
@@ -194,6 +358,7 @@ public class Reconocedor extends Plugin {
 
         @Override
         public void onResults(Bundle resultados) {
+            finDeTramo();
             // El final del tramo, ya repasado por el servicio: suele venir
             // mejor puntuado que el último parcial. El lado JS lo acumula y
             // decide si reabrir la escucha.
@@ -205,6 +370,7 @@ public class Reconocedor extends Plugin {
 
         @Override
         public void onError(int codigo) {
+            finDeTramo();
             String motivo;
             switch (codigo) {
                 case SpeechRecognizer.ERROR_NO_MATCH:

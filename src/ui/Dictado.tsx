@@ -170,6 +170,10 @@ export interface Propuesta {
    * transcripción y el «¿es esta?»: ya sabemos a quién, la tocó él mismo.
    */
   manual?: boolean;
+  /** Lo que entendió el dictado antes de que él tocara nada. */
+  original?: Intencion;
+  /** La tienda que propuso el emparejador (null = ninguna, cliente nuevo). */
+  tiendaPropuesta?: number | null;
 }
 
 /**

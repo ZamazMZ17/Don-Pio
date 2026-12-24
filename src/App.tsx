@@ -8,7 +8,7 @@ import { registrarEntrega } from "./db/entregas";
 import { registrarCobro } from "./db/entregas";
 import { contextoDeRuta, crearTienda, identificar, precioEfectivoKg } from "./db/tiendas";
 import { aCentimos, aCobrar, aGramos } from "./lib/dinero";
-import { hoyISO, type DiaISO } from "./lib/fecha";
+import { hoyISO, minutoDelDia, type DiaISO } from "./lib/fecha";
 import { avisoAtencion, avisoEntendido, avisoEscuchando, avisoGuardado, configurarAviso } from "./lib/aviso";
 import { useAjuste, useAjusteBool, useTema } from "./lib/ganchos";
 import { useBotonAtras } from "./lib/atras";
@@ -19,6 +19,10 @@ import {
   CLAVE_STOCK_OFRECIDO,
   CLAVE_VER_AGENDA,
   CLAVE_VOZ_SIN_CONEXION,
+  CLAVE_GUARDAR_AUDIO,
+  CLAVE_DIAS_AUDIO,
+  CLAVE_AUDIO_FALLOS,
+  CLAVE_AUDIO_AUTO_APAGADO,
   HORA_TOPE_STOCK,
   guardarAjuste,
   leerAjuste,
@@ -31,6 +35,12 @@ import {
   limpiarAudiosViejos,
   type Interpretacion,
 } from "./voz/interpretar";
+import {
+  camposCorregidos,
+  guardarDictadoFallido,
+  guardarResultadoDictado,
+  type AudioDictado,
+} from "./voz/registroDictados";
 import { useReconocedor } from "./voz/reconocimiento";
 import type { Candidata, Contexto } from "./tiendas/emparejar";
 import { intencionVacia, type Intencion } from "./voz/intencion";
@@ -212,7 +222,16 @@ export default function App() {
 
       const { resultado } = await identificar(intencion.cliente, fecha);
       if (resultado.decision === "ambiguo" || resultado.decision === "nueva") avisoAtencion();
-      setPropuesta({ intencion, emparejamiento: resultado, transcripcion, dictadoId });
+      setPropuesta({
+        intencion,
+        emparejamiento: resultado,
+        transcripcion,
+        dictadoId,
+        // Lo que entendió el parser y a quién propuso: al confirmar se compara
+        // con lo que él dejó para saber qué hubo que corregir.
+        original: intencion,
+        tiendaPropuesta: resultado.mejor?.tienda.id ?? null,
+      });
     },
     [fecha, jornada],
   );
@@ -226,11 +245,11 @@ export default function App() {
    * unos segundos no estorba — repartiendo, esperar a la nube sí.
    */
   const procesar = useCallback(
-    async (texto: string) => {
+    async (texto: string, entrada: "voz" | "teclado", audio?: AudioDictado) => {
       setEscribiendo(false);
       setPensando(true);
       try {
-        await proponer(await interpretarYa(texto));
+        await proponer(await interpretarYa(texto, audio, entrada));
       } finally {
         setPensando(false);
       }
@@ -244,20 +263,64 @@ export default function App() {
    * aquí, así que una pausa a mitad de frase ya no pierde el dictado.
    */
   const priorizarSinConexion = useAjusteBool(CLAVE_VOZ_SIN_CONEXION, false);
+  const guardarAudio = useAjusteBool(CLAVE_GUARDAR_AUDIO, true);
+  const diasAudio = Number(useAjuste(CLAVE_DIAS_AUDIO, "60")) || 60;
+
+  /**
+   * ¿Este teléfono deja grabar y reconocer a la vez? Si un dictado grabado
+   * sale sin texto aunque el micrófono oyó voz, puede ser ruido — o que el
+   * reconocedor no acepta el audio que le pasa la app y se queda sordo. A los
+   * dos seguidos se apaga la grabación sola y se avisa: el dictado vuelve a
+   * funcionar como antes, y en Ajustes se explica qué pasó.
+   */
+  const vigilarAudio = useCallback(async (texto: string, audio?: AudioDictado) => {
+    if (!audio?.archivo) return;
+    const fallos = Number((await leerAjuste(CLAVE_AUDIO_FALLOS)) ?? "0") || 0;
+    const sordo = !texto && (audio.msConVoz ?? 0) > 700;
+    if (!sordo) {
+      if (fallos) await guardarAjuste(CLAVE_AUDIO_FALLOS, "0");
+      return;
+    }
+    if (fallos + 1 < 2) {
+      await guardarAjuste(CLAVE_AUDIO_FALLOS, String(fallos + 1));
+      return;
+    }
+    await guardarAjuste(CLAVE_AUDIO_FALLOS, "0");
+    await guardarAjuste(CLAVE_GUARDAR_AUDIO, "0");
+    await guardarAjuste(CLAVE_AUDIO_AUTO_APAGADO, "1");
+    setAvisoAjuste(
+      "Este teléfono no reconoce la voz mientras graba el audio, así que se apagó la grabación. El dictado vuelve a funcionar como antes.",
+    );
+  }, []);
+
   const rec = useReconocedor(
     useCallback(
-      (texto: string) => {
+      (texto: string, audio?: AudioDictado) => {
+        void vigilarAudio(texto, audio);
         if (!texto) {
           avisoAtencion();
+          // Sin texto pero con audio: se guarda igual, es justo lo que más
+          // sirve para estudiar por qué no entendió.
+          if (audio?.archivo) {
+            void guardarDictadoFallido(audio, "no se reconoció nada", hoyISO(), minutoDelDia());
+          }
           return;
         }
         avisoEntendido();
-        void procesar(texto);
+        void procesar(texto, "voz", audio);
       },
-      [procesar],
+      [procesar, vigilarAudio],
     ),
     frasesFavorecidas,
     priorizarSinConexion,
+    {
+      guardar: guardarAudio,
+      dias: diasAudio,
+      alFallar: (audio, motivo) => {
+        void vigilarAudio("", audio);
+        void guardarDictadoFallido(audio, motivo, hoyISO(), minutoDelDia());
+      },
+    },
   );
 
   /**
@@ -309,6 +372,17 @@ export default function App() {
           pesa: i.sinPesar ? 0 : 1,
         })).id!;
 
+      // Qué tuvo que corregir de lo que entendió el dictado: la señal para
+      // mejorarlo (ver registroDictados.ts y Ajustes → Audios del dictado).
+      if (propuesta.dictadoId !== undefined && propuesta.original) {
+        const tiendaCambio = (tiendaId ?? null) !== (propuesta.tiendaPropuesta ?? null);
+        void guardarResultadoDictado(
+          propuesta.dictadoId,
+          i,
+          camposCorregidos(propuesta.original, i, tiendaCambio),
+        );
+      }
+
       if (i.intencion === "registrar_pago" || i.intencion === "abono_deuda") {
         // «Pagó todo» sin monto: se cobra la cuenta entera que tenga abierta,
         // redondeada a la moneda mínima (10 céntimos) y con el resto perdonado
@@ -349,7 +423,7 @@ export default function App() {
       avisoGuardado();
       setPropuesta(null);
     },
-    [propuesta, fecha],
+    [propuesta, fecha, jornada],
   );
 
   /**
@@ -676,7 +750,7 @@ export default function App() {
           {escuchando && <HojaEscuchando texto={rec.parcial} onTerminar={rec.detener} />}
           {escribiendo && (
             <HojaEscribir
-              onEnviar={(t) => void procesar(t)}
+              onEnviar={(t) => void procesar(t, "teclado")}
               onCerrar={() => setEscribiendo(false)}
             />
           )}

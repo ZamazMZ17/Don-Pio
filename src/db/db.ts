@@ -270,6 +270,24 @@ export interface Dictado {
   entregaId?: number;
   error?: string;
   creada: number;
+  /**
+   * El audio de este dictado en Documentos/DonPio/Audios (solo el nombre del
+   * archivo). Lo graba `GrabadorDictado.java`; vive en el teléfono, fuera de
+   * IndexedDB, para poder estudiarlo después junto con lo que se entendió.
+   */
+  audioArchivo?: string;
+  /** Cuánto del audio tenía voz por encima del ruido de fondo. */
+  msConVoz?: number;
+  /**
+   * Lo que de verdad se confirmó (la tarjeta tal como él la dejó), en JSON:
+   * comparado con `json` —lo que entendió el parser— dice qué hubo que
+   * corregir. Es la señal para mejorar el dictado.
+   */
+  final?: string;
+  /** Los campos que él tuvo que cambiar antes de confirmar. Vacío = acertó todo. */
+  corregido?: string[];
+  /** Por dónde entró: el botón de voz de Don Pio o el cuadro de escribir (teclado o Gboard). */
+  entrada?: "voz" | "teclado";
 }
 
 /**

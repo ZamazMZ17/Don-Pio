@@ -23,6 +23,7 @@ import { hoyISO } from "../lib/fecha";
 import { avisoAtencion, avisoGuardado } from "../lib/aviso";
 import { esNativo } from "../lib/plataforma";
 import { Cabecera, Interruptor as Switch, S, Segmentado } from "../ui/base";
+import { AjustesDictado } from "./AjustesDictado";
 
 /**
  * Ajustes. Lo importante aquí es la API key: vive en el dispositivo y no se
@@ -266,6 +267,8 @@ export function Ajustes({ volver }: { volver: () => void }) {
             ? "Todavía no hay tiendas. Se crean solas la primera vez que nombras a alguien al dictar."
             : `${tiendas} ${tiendas === 1 ? "tienda aprendida" : "tiendas aprendidas"} desde tus dictados. Cada entrega que confirmas afina su hora y su parada en la ruta.`}
         </div>
+
+        <AjustesDictado />
 
         <div style={{ ...S.tarjeta, borderRadius: 12, padding: 16 }}>
           <div style={{ ...S.rotulo, marginBottom: 4 }}>Respaldo</div>
